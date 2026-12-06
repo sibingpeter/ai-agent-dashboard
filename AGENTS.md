@@ -21,9 +21,13 @@ Trace event changes from Claude hooks or status line through the collector, repl
 
 The collector uses port 4777 by default and stores data under `~/.agent-dashboard/`. Before restarting it, identify the listening process and preserve the user's sessions and data. Avoid exposing tokens, Jira credentials, prompts, or transcript content in output.
 
+Collector instances sharing a data directory use a directory-derived localhost port as a lock. A port collision can prevent startup; check the reported lock error and the listener before changing anything. When changing the lock or retention, verify exclusion across different collector ports and lock release after process exit using isolated data.
+
+Claude permission notifications lack a tool identifier. After a resolved request, a notification may be delayed or indicate a new wait, so the dashboard shows it as a possible permission request. Check both notification-only waits and new requests after resolution when changing these transitions, and report the limits of any live-client verification.
+
 ## Review and GitHub
 
-When reviewing changes before a requested commit or push, inspect staged, unstaged and relevant untracked changes against the request. When a PR base is known, inspect the branch diff. Trace changed behavior through its callers.
+Before every push, have an independent subagent perform a complete, thorough review of the changes being pushed against the request. Include the branch diff against the PR base when known, plus relevant staged, unstaged and untracked changes. Give the reviewer the intended scope and ask it to trace changed behavior through its callers. Resolve actionable findings and review substantive fixes before pushing. If an independent subagent is unavailable or its review fails, report the unverified review and do not push until the user decides how to proceed.
 
 - Collector and hooks: check loopback binding, token checks, older event replay, retention, session identity, failure handling and agent continuity.
 - Views: check state transitions, empty and stale data, attention notifications, accessibility and untrusted text.
@@ -31,7 +35,9 @@ When reviewing changes before a requested commit or push, inspect staged, unstag
 
 Run appropriate tests and report actionable findings with the file, failure scenario and evidence. Fix issues within the authorized task and identify remaining verification gaps.
 
-For a requested pre-push review, use .cursor/skills/pre-push-code-reviewer/SKILL.md. For a behavioral QA pass, use .cursor/skills/qa-manual-tester/SKILL.md. These project workflows can be read by Claude, Cursor, Codex and other agents.
+Provide proof of completed work in the final report. Choose evidence appropriate to the change, such as screenshots for visual behavior, test results, command output, links to the changed artifact, or observed API responses. State what the evidence verifies and any material gaps. Protect credentials and private session content in shared evidence.
+
+For the pre-push review, use .cursor/skills/pre-push-code-reviewer/SKILL.md. For a behavioral QA pass, use .cursor/skills/qa-manual-tester/SKILL.md. These project workflows can be read by Claude, Cursor, Codex and other agents.
 
 When asked to triage PR feedback, identify the current head and base. Read review summaries, inline comments, unresolved threads and relevant issue comments, paginating results. Check whether each review applies to the current head. Evaluate findings against the code, and report inaccessible feedback and outstanding checks. When authorized to respond, explain the resolution and commit in addressed threads and resolve them as appropriate.
 

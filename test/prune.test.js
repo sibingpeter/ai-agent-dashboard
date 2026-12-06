@@ -2,16 +2,19 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
+const crypto = require('node:crypto');
 
 const serverSource = fs.readFileSync(require.resolve('../src/server'), 'utf8');
 
-function runServer(renameFails = false, writeFails = false) {
+function runServer(renameFails = false, writeFails = false, port = 4777) {
   const retained = JSON.stringify({ agent_id: 'retained', ts: Date.now(), state: 'running' }) + '\n';
   const events = JSON.stringify({ agent_id: 'expired', ts: 1, state: 'ended' }) + '\n' + retained;
   const files = new Map([['events.jsonl', events]]);
   let listening;
   let handler;
   let retry;
+  let connection;
+  let forwarded;
   const errors = [];
   const fakeFs = {
     realpathSync: (dir) => dir,
@@ -30,9 +33,9 @@ function runServer(renameFails = false, writeFails = false) {
   };
   const modules = {
     fs: fakeFs,
-    net: { createServer: () => ({ on() {}, listen: (port, host, callback) => callback(), close() {} }) },
-    http: { createServer: (callback) => { handler = callback; return { on() {}, listen: (port, host, onListen) => { listening = onListen; } }; } },
-    './config': { dir: 'dashboard', eventsFile: 'events.jsonl', retentionMs: 10000, port: 4777 },
+    net: { createServer: () => ({ on(event, callback) { if (event === 'connection') connection = callback; }, listen: (port, host, callback) => callback(), close() {} }) },
+    http: { createServer: (callback) => { handler = callback; return { on() {}, emit(event, socket) { if (event === 'connection') forwarded = socket; }, listen: (port, host, onListen) => { listening = onListen; } }; } },
+    './config': { dir: 'dashboard', eventsFile: 'events.jsonl', retentionMs: 10000, port },
     './state': require('../src/state'),
     './jira': { start() {}, state: { open: [] } },
   };
@@ -48,6 +51,8 @@ function runServer(renameFails = false, writeFails = false) {
     retry: () => retry(),
     allowRename: () => { renameFails = false; },
     allowWrite: () => { writeFails = false; },
+    connect: (socket) => connection(socket),
+    forwarded: () => forwarded,
     agents: () => {
       let body;
       handler({ method: 'GET', url: '/api/agents', headers: { host: 'localhost' } },
@@ -56,6 +61,15 @@ function runServer(renameFails = false, writeFails = false) {
     },
   };
 }
+
+test('dashboard serves connections when its HTTP and lock ports coincide', () => {
+  const port = 20000 + crypto.createHash('sha256').update('dashboard').digest().readUInt32BE(0) % 45536;
+  const server = runServer(false, false, port);
+  assert.equal(server.files.get('events.jsonl'), server.retained);
+  const socket = {};
+  server.connect(socket);
+  assert.equal(server.forwarded(), socket);
+});
 
 test('a collector that cannot listen leaves the existing event log untouched', () => {
   const server = runServer();

@@ -54,13 +54,43 @@ test('a delayed permission notification does not create a second wait', () => {
   assert.strictEqual(agent.reason, 'permission request');
 });
 
-test('a delayed permission notification cannot reopen a resolved request', () => {
+test('a notification after a resolved request appears as a possible wait', () => {
   const agent = {};
   applyActivity(agent, { state: 'waiting', reason: 'permission request', permission_phase: 'request', ts: now });
   applyActivity(agent, { state: 'running', permission_phase: 'resolved', ts: now + 1 });
   applyActivity(agent, { state: 'waiting', reason: 'permission request', permission_phase: 'notification', ts: now + 2 });
-  assert.strictEqual(agent.state, 'running');
+  assert.strictEqual(agent.state, 'waiting');
+  assert.strictEqual(agent.reason, 'possible permission request');
   applyActivity(agent, { state: 'running', permission_phase: 'start', ts: now + 3 });
   applyActivity(agent, { state: 'waiting', reason: 'permission request', permission_phase: 'notification', ts: now + 4 });
+  assert.strictEqual(agent.state, 'waiting');
+});
+
+test('a notification-only wait after an explicit request remains visible', () => {
+  const agent = {};
+  applyActivity(agent, { state: 'waiting', reason: 'permission request', permission_phase: 'request', ts: now });
+  applyActivity(agent, { state: 'running', permission_phase: 'resolved', ts: now + 1 });
+  applyActivity(agent, { state: 'waiting', reason: 'permission request', permission_phase: 'notification', ts: now + 2 });
+  assert.strictEqual(agent.state, 'waiting');
+  assert.strictEqual(agent.reason, 'possible permission request');
+});
+
+test('late permission notifications do not reopen ended sessions', () => {
+  const agent = {};
+  applyActivity(agent, { state: 'waiting', reason: 'permission request', permission_phase: 'request', ts: now });
+  applyActivity(agent, { state: 'ended', ts: now + 1 });
+  applyActivity(agent, { state: 'waiting', reason: 'permission request', permission_phase: 'notification', ts: now + 2 });
+  assert.strictEqual(agent.state, 'ended');
+  applyActivity(agent, { state: 'idle', ts: now + 3 });
+  applyActivity(agent, { state: 'waiting', reason: 'permission request', permission_phase: 'notification', ts: now + 4 });
+  assert.strictEqual(agent.state, 'waiting');
+  assert.strictEqual(agent.reason, 'possible permission request');
+});
+
+test('a notification-only permission wait is visible after an unrelated tool completes', () => {
+  const agent = {};
+  applyActivity(agent, { state: 'running', permission_phase: 'start', ts: now });
+  applyActivity(agent, { state: 'running', permission_phase: 'resolved', ts: now + 1 });
+  applyActivity(agent, { state: 'waiting', reason: 'permission request', permission_phase: 'notification', ts: now + 2 });
   assert.strictEqual(agent.state, 'waiting');
 });

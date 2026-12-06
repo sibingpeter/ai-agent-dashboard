@@ -101,6 +101,10 @@ const directory = fs.realpathSync(cfg.dir);
 const lockKey = process.platform === 'win32' ? directory.toLowerCase() : directory;
 const lockPort = 20000 + crypto.createHash('sha256').update(lockKey).digest().readUInt32BE(0) % 45536;
 const lock = net.createServer();
+if (lockPort === cfg.port) {
+  // Share the listener when the directory lock and configured HTTP port coincide.
+  lock.on('connection', (socket) => server.emit('connection', socket));
+}
 lock.on('error', (err) => {
   console.error('Dashboard data directory is in use or its lock is unavailable:', err.code || err.message);
   process.exitCode = 1;
@@ -111,10 +115,12 @@ lock.listen(lockPort, '127.0.0.1', () => {
     lock.close();
     process.exitCode = 1;
   });
-  server.listen(cfg.port, '127.0.0.1', () => {
+  const start = () => {
     prune();
     jira.start();
     setInterval(prune, 24 * 3600 * 1000).unref();
     console.log(`dashboard on http://127.0.0.1:${cfg.port}`);
-  });
+  };
+  if (lockPort === cfg.port) start();
+  else server.listen(cfg.port, '127.0.0.1', start);
 });
