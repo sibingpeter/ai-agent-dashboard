@@ -11,7 +11,7 @@ let limits = Object.create(null); // per account: { five_hour, seven_day, ts }
 
 function apply(ev) {
   const a = agents.get(ev.agent_id) || { agent_id: ev.agent_id, state: 'idle', ticket: null };
-  for (const k of ['tool', 'account', 'cwd', 'agent_name', 'session_name'])
+  for (const k of ['tool', 'account', 'cwd', 'agent_name', 'session_name', 'client'])
     if (ev[k] != null) a[k] = ev[k];
   applyActivity(a, ev);
   if (ev.ticket) a.ticket = ev.ticket; // sticky once seen
@@ -39,7 +39,7 @@ const view = () => {
   return [...agents.values()]
     .map((a) => ({
       ...a,
-      agent_name: a.session_name ? `${a.agent_name || a.agent_id}\\${a.session_name}` : a.agent_name,
+      agent_name: `${a.client ? '[' + a.client + '] ' : '[Unknown] '}${a.agent_name || a.agent_id}${a.session_name ? '\\' + a.session_name : ''}`,
       state: derive(a, now),
       ticket_open: open.has(a.ticket),
     }))

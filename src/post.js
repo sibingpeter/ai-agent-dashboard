@@ -25,4 +25,9 @@ function account() {
   return `${path.basename(identity) || 'profile'}-${suffix}`;
 }
 
-module.exports = { post, account };
+function client() {
+  if (process.env.CLAUDE_CODE_ENTRYPOINT === 'claude-desktop') return 'Desktop';
+  if (process.env.CLAUDE_CODE_ENTRYPOINT === 'cli') return 'Terminal';
+}
+
+module.exports = { post, account, client };

@@ -48,7 +48,7 @@ process.stdin.on('end', () => {
   try {
     const p = JSON.parse(input);
     const cfg = require('./config');
-    const { post, account } = require('./post');
+    const { post, account, client } = require('./post');
     // Record hook field names without saving payload values.
     try {
       if (!fs.existsSync(cfg.rawFile) || fs.statSync(cfg.rawFile).size < 5e6) {
@@ -60,7 +60,7 @@ process.stdin.on('end', () => {
     let ticket = null;
     if (p.hook_event_name === 'UserPromptSubmit') ticket = (String(p.prompt || '').match(TICKET) || [])[0] || null;
     if (!ticket && ['SessionStart', 'UserPromptSubmit'].includes(p.hook_event_name)) ticket = branchTicket(p.cwd);
-    post({ agent_id: p.session_id, tool: 'claude', account: account(), cwd: p.cwd,
+    post({ agent_id: p.session_id, tool: 'claude', account: account(), client: client(), cwd: p.cwd,
       agent_name: path.basename(p.cwd || '') || p.session_id.slice(0, 8), ticket, ...m }, () => process.exit(0));
   } catch { process.exit(0); }
 });
