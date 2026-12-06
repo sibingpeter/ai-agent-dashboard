@@ -1,0 +1,10 @@
+{
+  "name": "ai-agent-dashboard",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "start": "node src/server.js",
+    "term": "node src/term.js",
+    "test": "node --test"
+  }
+}

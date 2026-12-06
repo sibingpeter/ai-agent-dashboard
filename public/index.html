@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Agent Dashboard</title>
+<style>
+body{font:14px system-ui,sans-serif;margin:20px;background:#111;color:#eee}
+h1{font-size:18px;margin:0 0 12px}
+#counts span{display:inline-block;margin-right:14px;padding:6px 12px;border-radius:6px;background:#222}
+table{border-collapse:collapse;width:100%;margin-top:14px}
+th,td{text-align:left;padding:6px 10px;border-bottom:1px solid #333}
+.waiting,.blocked,.failed,.stalled{font-weight:600}
+.waiting{color:#f5b942}.blocked{color:#ff7b72}.failed{color:#ff7b72}.stalled{color:#d29922}
+.running{color:#56d364}.reporting{color:#79c0ff}.ended{color:#888}
+#limits{margin-top:14px;color:#aaa}
+button{margin-top:10px}
+</style></head><body>
+<h1>Agent Dashboard</h1>
+<div id="counts"></div>
+<table><thead><tr><th>Agent</th><th>Tool / account</th><th>Ticket</th><th>State</th><th>Age</th><th>Cost</th><th>Detail</th></tr></thead><tbody id="rows"></tbody></table>
+<div id="limits"></div>
+<button id="n">Enable desktop notifications</button>
+<script>
+const ALERT = ['waiting','blocked','failed','stalled'];
+const prev = {};
+const $ = (id) => document.getElementById(id);
+const age = (ms) => ms < 60e3 ? Math.round(ms/1e3)+'s' : ms < 3600e3 ? Math.round(ms/60e3)+'m' : Math.round(ms/3600e3)+'h';
+function cell(tr, text, cls){ const td = tr.insertCell(); td.textContent = text ?? ''; if(cls) td.className = cls; }
+async function tick(){
+  let d; try { d = await (await fetch('/api/agents')).json(); } catch { return; }
+  const counts = {}, rows = $('rows'); rows.textContent = '';
+  for (const a of d.agents) {
+    counts[a.state] = (counts[a.state]||0)+1;
+    if (ALERT.includes(a.state) && prev[a.agent_id] !== a.state && Notification.permission === 'granted')
+      new Notification(`${a.agent_name}: ${a.state}`, { body: a.reason || '' });
+    prev[a.agent_id] = a.state;
+    const tr = rows.insertRow();
+    cell(tr, a.agent_name); cell(tr, `${a.tool} / ${a.account}`); cell(tr, a.ticket || '(none)');
+    cell(tr, a.state, a.state); cell(tr, age(d.now - a.last_ts));
+    cell(tr, a.cost != null ? '$' + a.cost.toFixed(2) : ''); cell(tr, a.reason);
+  }
+  $('counts').textContent = '';
+  for (const [k,v] of Object.entries(counts)) { const s = document.createElement('span'); s.className = k; s.textContent = `${k}: ${v}`; $('counts').append(s); }
+  $('limits').textContent = Object.entries(d.limits).map(([acc,l]) =>
+    `${acc}: 5h ${l.five_hour ? Math.round(l.five_hour.used_percentage)+'%' : '-'}, 7d ${l.seven_day ? Math.round(l.seven_day.used_percentage)+'%' : '-'}`).join('   |   ');
+}
+$('n').onclick = () => Notification.requestPermission();
+tick(); setInterval(tick, 3000);
+</script></body></html>

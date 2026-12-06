@@ -1,0 +1,81 @@
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const cfg = require('./config');
+const { derive } = require('./state');
+
+const agents = new Map();
+const limits = {}; // per account: { five_hour, seven_day, ts }
+
+function apply(ev) {
+  const a = agents.get(ev.agent_id) || { agent_id: ev.agent_id, state: 'running', ticket: null };
+  for (const k of ['tool', 'account', 'cwd', 'agent_name', 'reason'])
+    if (ev[k] != null) a[k] = ev[k];
+  if (ev.state) a.state = ev.state;
+  if (ev.ticket) a.ticket = ev.ticket; // sticky once seen
+  if (ev.cost != null) a.cost = ev.cost;
+  if (ev.model) a.model = ev.model;
+  if (ev.limits && ev.account) limits[ev.account] = { ...ev.limits, ts: ev.ts };
+  a.last_ts = ev.ts;
+  agents.set(ev.agent_id, a);
+}
+
+function prune() {
+  if (!fs.existsSync(cfg.eventsFile)) return;
+  const cutoff = Date.now() - cfg.retentionMs;
+  const keep = fs.readFileSync(cfg.eventsFile, 'utf8').split('\n').filter((l) => {
+    try { return JSON.parse(l).ts >= cutoff; } catch { return false; }
+  });
+  fs.writeFileSync(cfg.eventsFile, keep.length ? keep.join('\n') + '\n' : '');
+  keep.forEach((l) => apply(JSON.parse(l)));
+}
+
+const view = () => {
+  const now = Date.now();
+  return [...agents.values()].map((a) => ({ ...a, state: derive(a, now) })).sort((x, y) => y.last_ts - x.last_ts);
+};
+
+const send = (res, code, body, type = 'application/json') => {
+  res.writeHead(code, { 'content-type': type });
+  res.end(body);
+};
+
+const server = http.createServer((req, res) => {
+  // DNS-rebinding guard: only answer to loopback host names.
+  if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host || '')) return send(res, 403, '');
+
+  if (req.method === 'POST' && req.url === '/events') {
+    const got = Buffer.from(String(req.headers['x-token'] || ''));
+    const want = Buffer.from(cfg.token);
+    if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) return send(res, 401, '');
+    let body = '';
+    req.on('data', (c) => { body += c; if (body.length > 65536) req.destroy(); });
+    req.on('end', () => {
+      try {
+        const ev = JSON.parse(body);
+        if (typeof ev.agent_id !== 'string' || !ev.agent_id) return send(res, 400, '');
+        ev.ts = Date.now(); // server clock; client clocks are not trusted
+        fs.appendFileSync(cfg.eventsFile, JSON.stringify(ev) + '\n');
+        apply(ev);
+        res.writeHead(204).end(); // empty body: hooks must never receive a permission decision
+      } catch { send(res, 400, ''); }
+    });
+    return;
+  }
+  if (req.method === 'GET' && req.url === '/api/agents') return send(res, 200, JSON.stringify({ now: Date.now(), agents: view(), limits }));
+  if (req.method === 'GET' && req.url === '/api/summary') {
+    const v = view();
+    const counts = {};
+    v.forEach((a) => { counts[a.state] = (counts[a.state] || 0) + 1; });
+    const needs = v.filter((a) => ['waiting', 'blocked', 'failed', 'stalled'].includes(a.state));
+    return send(res, 200, JSON.stringify({ counts, needs_attention: needs, limits }));
+  }
+  if (req.method === 'GET' && (req.url === '/' || req.url === '/index.html'))
+    return send(res, 200, fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html')), 'text/html');
+  send(res, 404, '');
+});
+
+prune();
+setInterval(prune, 24 * 3600 * 1000).unref();
+server.listen(cfg.port, '127.0.0.1', () => console.log(`dashboard on http://127.0.0.1:${cfg.port}`));
