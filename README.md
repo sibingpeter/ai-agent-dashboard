@@ -1,11 +1,42 @@
 # ai-agent-dashboard
 This is a dashboard that will let the user keep on top of all the activities across the multiple ai agent sessions started and being worked on.
 
-## v1 (Claude Code only)
+## v1
 - `npm start` runs the collector on 127.0.0.1:4777; open http://127.0.0.1:4777 or run `npm run term`.
 - Claude hooks (`src/hook.js`) and the status line (`src/statusline.js`) post to it. Token and event log live in `~/.agent-dashboard/`.
 - Stalled = a *running* agent silent for 10 minutes. Events are kept 30 days.
-- Not yet built: Jira, Cursor, done-today/week, chief-of-staff docs, token counts per agent. `~/.agent-dashboard/raw.jsonl` logs hook field names to verify the real payloads.
+- Cursor, chief-of-staff endpoint docs, and per-agent token counts are outside v1. `~/.agent-dashboard/hook-fields.jsonl` logs hook field names. If you ran the original probe, its `raw.jsonl` may still contain payload values.
+
+## Connect Claude Code
+
+Merge the following into `~/.claude/settings.json` for the default profile or into
+`settings.json` in each profile's `CLAUDE_CONFIG_DIR`. Replace the example paths
+with the absolute paths to this checkout. On Windows, use forward slashes in
+paths, such as `C:/code/ai-agent-dashboard/src/hook.js`. Keep any existing hook
+entries when merging, and save your existing status-line command if you want to
+restore it later.
+
+```json
+{
+  "statusLine": {"type":"command","command":"node \"/absolute/path/to/ai-agent-dashboard/src/statusline.js\""},
+  "hooks": {
+    "SessionStart": [{"hooks":[{"type":"command","command":"node \"/absolute/path/to/ai-agent-dashboard/src/hook.js\""}]}],
+    "UserPromptSubmit": [{"hooks":[{"type":"command","command":"node \"/absolute/path/to/ai-agent-dashboard/src/hook.js\""}]}],
+    "PreToolUse": [{"hooks":[{"type":"command","command":"node \"/absolute/path/to/ai-agent-dashboard/src/hook.js\""}]}],
+    "PostToolUse": [{"hooks":[{"type":"command","command":"node \"/absolute/path/to/ai-agent-dashboard/src/hook.js\""}]}],
+    "PostToolUseFailure": [{"hooks":[{"type":"command","command":"node \"/absolute/path/to/ai-agent-dashboard/src/hook.js\""}]}],
+    "PermissionRequest": [{"hooks":[{"type":"command","command":"node \"/absolute/path/to/ai-agent-dashboard/src/hook.js\""}]}],
+    "Notification": [{"hooks":[{"type":"command","command":"node \"/absolute/path/to/ai-agent-dashboard/src/hook.js\""}]}],
+    "Stop": [{"hooks":[{"type":"command","command":"node \"/absolute/path/to/ai-agent-dashboard/src/hook.js\""}]}],
+    "StopFailure": [{"hooks":[{"type":"command","command":"node \"/absolute/path/to/ai-agent-dashboard/src/hook.js\""}]}],
+    "SessionEnd": [{"hooks":[{"type":"command","command":"node \"/absolute/path/to/ai-agent-dashboard/src/hook.js\""}]}]
+  }
+}
+```
+
+With the collector running, open a new Claude Code session in each configured
+profile and submit a prompt. Each session should appear in the dashboard with
+its profile label. Plan usage appears when Claude Code supplies it.
 
 ## Jira panel (read-only)
 Create `~/.agent-dashboard/jira.json` yourself (the dashboard never creates credentials):

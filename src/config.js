@@ -20,6 +20,6 @@ module.exports = {
   port: Number(process.env.AGENT_DASHBOARD_PORT) || 4777,
   token: fs.readFileSync(tokenFile, 'utf8').trim(),
   eventsFile: path.join(dir, 'events.jsonl'),
-  rawFile: path.join(dir, 'raw.jsonl'), // probe: raw hook payloads, to verify real field values
+  rawFile: path.join(dir, 'hook-fields.jsonl'),
   retentionMs: 30 * 24 * 3600 * 1000,
 };

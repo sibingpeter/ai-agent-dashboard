@@ -1,4 +1,6 @@
 const http = require('http');
+const path = require('path');
+const { createHash } = require('crypto');
 const cfg = require('./config');
 
 // Fire-and-forget: short timeout, never throws, so a dead dashboard cannot hang an agent.
@@ -14,6 +16,13 @@ function post(ev, done) {
   req.end(body);
 }
 
-const account = () => require('path').basename(process.env.CLAUDE_CONFIG_DIR || '') || 'default';
+function account() {
+  const dir = process.env.CLAUDE_CONFIG_DIR;
+  if (!dir) return 'default';
+  const resolved = path.resolve(dir);
+  const identity = process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+  const suffix = createHash('sha256').update(identity).digest('hex').slice(0, 12);
+  return `${path.basename(identity) || 'profile'}-${suffix}`;
+}
 
 module.exports = { post, account };

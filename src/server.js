@@ -7,12 +7,13 @@ const { derive } = require('./state');
 const jira = require('./jira');
 
 const agents = new Map();
-const limits = {}; // per account: { five_hour, seven_day, ts }
+let limits = Object.create(null); // per account: { five_hour, seven_day, ts }
 
 function apply(ev) {
   const a = agents.get(ev.agent_id) || { agent_id: ev.agent_id, state: 'running', ticket: null };
-  for (const k of ['tool', 'account', 'cwd', 'agent_name', 'reason'])
+  for (const k of ['tool', 'account', 'cwd', 'agent_name'])
     if (ev[k] != null) a[k] = ev[k];
+  if (ev.reason != null || (ev.state && a.state !== ev.state)) a.reason = ev.reason ?? '';
   if (ev.state) a.state = ev.state;
   if (ev.ticket) a.ticket = ev.ticket; // sticky once seen
   if (ev.cost != null) a.cost = ev.cost;
@@ -29,6 +30,8 @@ function prune() {
     try { return JSON.parse(l).ts >= cutoff; } catch { return false; }
   });
   fs.writeFileSync(cfg.eventsFile, keep.length ? keep.join('\n') + '\n' : '');
+  agents.clear();
+  limits = Object.create(null);
   keep.forEach((l) => apply(JSON.parse(l)));
 }
 
