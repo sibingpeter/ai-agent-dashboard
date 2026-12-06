@@ -1,4 +1,5 @@
 const http = require('http');
+const net = require('net');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -95,9 +96,25 @@ const server = http.createServer((req, res) => {
   send(res, 404, '');
 });
 
-server.listen(cfg.port, '127.0.0.1', () => {
-  prune();
-  jira.start();
-  setInterval(prune, 24 * 3600 * 1000).unref();
-  console.log(`dashboard on http://127.0.0.1:${cfg.port}`);
+// The OS releases this directory-specific lock even if the collector crashes.
+const directory = fs.realpathSync(cfg.dir);
+const lockKey = process.platform === 'win32' ? directory.toLowerCase() : directory;
+const lockPort = 20000 + crypto.createHash('sha256').update(lockKey).digest().readUInt32BE(0) % 45536;
+const lock = net.createServer();
+lock.on('error', (err) => {
+  console.error('Dashboard data directory is in use or its lock is unavailable:', err.code || err.message);
+  process.exitCode = 1;
+});
+lock.listen(lockPort, '127.0.0.1', () => {
+  server.on('error', (err) => {
+    console.error('Dashboard server failed:', err.code || err.message);
+    lock.close();
+    process.exitCode = 1;
+  });
+  server.listen(cfg.port, '127.0.0.1', () => {
+    prune();
+    jira.start();
+    setInterval(prune, 24 * 3600 * 1000).unref();
+    console.log(`dashboard on http://127.0.0.1:${cfg.port}`);
+  });
 });

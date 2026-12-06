@@ -53,3 +53,14 @@ test('a delayed permission notification does not create a second wait', () => {
   assert.strictEqual(agent.state_since, now);
   assert.strictEqual(agent.reason, 'permission request');
 });
+
+test('a delayed permission notification cannot reopen a resolved request', () => {
+  const agent = {};
+  applyActivity(agent, { state: 'waiting', reason: 'permission request', permission_phase: 'request', ts: now });
+  applyActivity(agent, { state: 'running', permission_phase: 'resolved', ts: now + 1 });
+  applyActivity(agent, { state: 'waiting', reason: 'permission request', permission_phase: 'notification', ts: now + 2 });
+  assert.strictEqual(agent.state, 'running');
+  applyActivity(agent, { state: 'running', permission_phase: 'start', ts: now + 3 });
+  applyActivity(agent, { state: 'waiting', reason: 'permission request', permission_phase: 'notification', ts: now + 4 });
+  assert.strictEqual(agent.state, 'waiting');
+});

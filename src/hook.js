@@ -9,13 +9,15 @@ const TICKET = /\bCC-\d+\b/;
 function map(p) {
   switch (p.hook_event_name) {
     case 'SessionStart': return { state: 'idle' };
-    case 'UserPromptSubmit': case 'PreToolUse': case 'PostToolUse': case 'PostToolUseFailure':
-      return { state: 'running' };
-    case 'PermissionRequest': return { state: 'waiting', reason: 'permission request' };
+    case 'UserPromptSubmit': case 'PreToolUse':
+      return { state: 'running', permission_phase: 'start' };
+    case 'PostToolUse': case 'PostToolUseFailure':
+      return { state: 'running', permission_phase: 'resolved' };
+    case 'PermissionRequest': return { state: 'waiting', reason: 'permission request', permission_phase: 'request' };
     case 'Notification': {
       const t = p.notification_type || '';
       if (t === 'quota_auto_resume_fired') return { state: 'running' };
-      if (t === 'permission_prompt') return { state: 'waiting', reason: 'permission request' };
+      if (t === 'permission_prompt') return { state: 'waiting', reason: 'permission request', permission_phase: 'notification' };
       return null;
     }
     case 'Stop': {

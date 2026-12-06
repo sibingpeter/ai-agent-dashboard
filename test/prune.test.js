@@ -14,6 +14,7 @@ function runServer(renameFails = false, writeFails = false) {
   let retry;
   const errors = [];
   const fakeFs = {
+    realpathSync: (dir) => dir,
     existsSync: (file) => files.has(file),
     readFileSync: (file) => files.get(file),
     writeFileSync: (file, content) => {
@@ -29,8 +30,9 @@ function runServer(renameFails = false, writeFails = false) {
   };
   const modules = {
     fs: fakeFs,
-    http: { createServer: (callback) => { handler = callback; return { listen: (port, host, onListen) => { listening = onListen; } }; } },
-    './config': { eventsFile: 'events.jsonl', retentionMs: 10000, port: 4777 },
+    net: { createServer: () => ({ on() {}, listen: (port, host, callback) => callback(), close() {} }) },
+    http: { createServer: (callback) => { handler = callback; return { on() {}, listen: (port, host, onListen) => { listening = onListen; } }; } },
+    './config': { dir: 'dashboard', eventsFile: 'events.jsonl', retentionMs: 10000, port: 4777 },
     './state': require('../src/state'),
     './jira': { start() {}, state: { open: [] } },
   };

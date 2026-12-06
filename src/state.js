@@ -6,6 +6,10 @@ function applyActivity(agent, event) {
   // Older logs classified Claude's generic inactivity notice as an input request.
   if (!event.state || (event.state === 'waiting' && event.reason === 'idle, waiting for input')) return;
 
+  if (event.permission_phase === 'notification' && agent.permission_resolved) return;
+  if (event.permission_phase === 'start' || event.permission_phase === 'request') agent.permission_resolved = false;
+  if (event.permission_phase === 'resolved' || event.turn_finished || event.state === 'ended') agent.permission_resolved = true;
+
   // Earlier hooks used a different reason for the same permission request.
   if (event.state === 'waiting' && event.reason === 'permission prompt') {
     event = { ...event, reason: 'permission request' };
