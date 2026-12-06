@@ -37,6 +37,8 @@ function runServer(renameFails = false, writeFails = false, port = 4777) {
     http: { createServer: (callback) => { handler = callback; return { on() {}, emit(event, socket) { if (event === 'connection') forwarded = socket; }, listen: (port, host, onListen) => { listening = onListen; } }; } },
     './config': { dir: 'dashboard', eventsFile: 'events.jsonl', retentionMs: 10000, port },
     './state': require('../src/state'),
+    './timeline': require('../src/timeline'),
+    './event': require('../src/event'),
     './jira': { start() {}, state: { open: [] } },
   };
   vm.runInNewContext(serverSource, {

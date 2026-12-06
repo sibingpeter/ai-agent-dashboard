@@ -5,10 +5,13 @@ const path = require('path');
 const crypto = require('crypto');
 const cfg = require('./config');
 const { applyActivity, derive } = require('./state');
+const { timeline } = require('./timeline');
+const { sanitizeEvent } = require('./event');
 const jira = require('./jira');
 
 const agents = new Map();
 let limits = Object.create(null); // per account: { five_hour, seven_day, ts }
+let timelineCache = { signature: null, events: [] };
 
 function apply(ev) {
   const a = agents.get(ev.agent_id) || { agent_id: ev.agent_id, state: 'idle', ticket: null };
@@ -26,7 +29,10 @@ function prune() {
   if (!fs.existsSync(cfg.eventsFile)) return;
   const cutoff = Date.now() - cfg.retentionMs;
   const keep = fs.readFileSync(cfg.eventsFile, 'utf8').split('\n').filter((l) => {
-    try { return JSON.parse(l).ts >= cutoff; } catch { return false; }
+    try {
+      const event = JSON.parse(l);
+      return event.ts >= cutoff;
+    } catch { return false; }
   });
   const temporary = `${cfg.eventsFile}.${process.pid}.${crypto.randomBytes(8).toString('hex')}.tmp`;
   try {
@@ -38,7 +44,10 @@ function prune() {
   }
   agents.clear();
   limits = Object.create(null);
-  keep.forEach((l) => apply(JSON.parse(l)));
+  keep.forEach((l) => {
+    const event = sanitizeEvent(JSON.parse(l));
+    if (event) apply(event);
+  });
 }
 
 const view = () => {
@@ -71,17 +80,38 @@ const server = http.createServer((req, res) => {
     req.on('data', (c) => { body += c; if (body.length > 65536) req.destroy(); });
     req.on('end', () => {
       try {
-        const ev = JSON.parse(body);
-        if (typeof ev.agent_id !== 'string' || !ev.agent_id) return send(res, 400, '');
+        const input = JSON.parse(body);
+        const ev = sanitizeEvent(input);
+        if (!ev) return send(res, 400, '');
         ev.ts = Date.now(); // server clock; client clocks are not trusted
         fs.appendFileSync(cfg.eventsFile, JSON.stringify(ev) + '\n');
-        apply(ev);
+        timelineCache.signature = null;
+        let liveEvent = ev;
+        if (ev.turn_finished && typeof input.reason === 'string' &&
+            ((ev.state === 'blocked' && /^BLOCKED:/i.test(input.reason)) ||
+             (ev.state === 'waiting' && /^NEEDS INPUT:/i.test(input.reason)))) {
+          liveEvent = { ...ev, reason: input.reason.slice(0, 200) };
+        }
+        apply(liveEvent);
         res.writeHead(204).end(); // empty body: hooks must never receive a permission decision
       } catch { send(res, 400, ''); }
     });
     return;
   }
   if (req.method === 'GET' && req.url === '/api/agents') return send(res, 200, JSON.stringify({ now: Date.now(), agents: view(), limits, jira: jira.state }));
+  if (req.method === 'GET' && req.url === '/api/timeline') {
+    try {
+      const stat = fs.existsSync(cfg.eventsFile) ? fs.statSync(cfg.eventsFile) : null;
+      const signature = stat ? `${stat.size}:${stat.mtimeMs}` : 'empty';
+      if (timelineCache.signature !== signature) {
+        const content = stat ? fs.readFileSync(cfg.eventsFile, 'utf8') : '';
+        timelineCache = { signature, events: timeline(content, Date.now() - cfg.retentionMs) };
+      }
+      return send(res, 200, JSON.stringify({ events: timelineCache.events.filter(event => event.ts >= Date.now() - cfg.retentionMs) }));
+    } catch {
+      return send(res, 500, JSON.stringify({ error: 'Timeline unavailable' }));
+    }
+  }
   if (req.method === 'GET' && req.url === '/api/summary') {
     const v = view();
     const counts = {};

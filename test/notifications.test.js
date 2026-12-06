@@ -37,6 +37,19 @@ test('notifies once per attention transition across reloads', () => {
   assert.equal(notices.length, 2);
 });
 
+test('stored notification identity excludes live reason text', () => {
+  const values = new Map();
+  const storage = {
+    getItem: key => values.get(key) || null,
+    setItem: (key, value) => values.set(key, value),
+    removeItem: key => values.delete(key),
+  };
+  values.set('attention-notified', 'old private detail');
+  values.set('attention-dismissed', 'old private detail');
+  dashboard(storage, [])({ agent_id: 'a', agent_name: 'Agent', state: 'waiting', reason: 'private detail', state_since: 1, last_ts: 1 });
+  assert.ok(!JSON.stringify([...values]).includes('private detail'));
+});
+
 test('two tabs serialize and reread notification state before sending', async () => {
   const values = new Map();
   const storage = {

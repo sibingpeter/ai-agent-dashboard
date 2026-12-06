@@ -17,6 +17,8 @@ When the user asks for a role by name, read and follow its instructions below. T
 
 Use available delegation tools when delegation is authorized and supported. Otherwise perform the requested role directly, and report any checks that require unavailable capabilities.
 
+For project tasks, use the chief-of-staff role as orchestrator and delegate suitable independent work to relevant subagents. Use an existing orchestrator when available, or create one when supported. Give each subagent a clear scope and integrate and verify its results. If orchestration or subagents are unavailable, report that limitation and continue the work directly.
+
 Trace event changes from Claude hooks or status line through the collector, replay, API, browser and terminal as applicable. Preserve compatibility with existing event logs. Run the relevant checks, including `npm test` for application changes, and report what was verified.
 
 The collector uses port 4777 by default and stores data under `~/.agent-dashboard/`. Before restarting it, identify the listening process and preserve the user's sessions and data. Avoid exposing tokens, Jira credentials, prompts, or transcript content in output.
@@ -36,6 +38,8 @@ Before every push, have an independent subagent perform a complete, thorough rev
 Run appropriate tests and report actionable findings with the file, failure scenario and evidence. Fix issues within the authorized task and identify remaining verification gaps.
 
 Provide proof of completed work in the final report. Choose evidence appropriate to the change, such as screenshots for visual behavior, test results, command output, links to the changed artifact, or observed API responses. State what the evidence verifies and any material gaps. Protect credentials and private session content in shared evidence.
+
+After completing work, recommend the next relevant step in the final report.
 
 For the pre-push review, use .cursor/skills/pre-push-code-reviewer/SKILL.md. For a behavioral QA pass, use .cursor/skills/qa-manual-tester/SKILL.md. These project workflows can be read by Claude, Cursor, Codex and other agents.
 

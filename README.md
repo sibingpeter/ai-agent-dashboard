@@ -12,6 +12,7 @@ For coordinated work in Codex, Claude Code, or Cursor, ask to use **chief-of-sta
 - Claude hooks (`src/hook.js`) and the status line (`src/statusline.js`) post to it. Token and event log live in `~/.agent-dashboard/`.
 - Stalled = a *running* agent silent for 10 minutes. Events are kept 30 days.
 - Cursor, chief-of-staff endpoint docs, and per-agent token counts are outside v1. `~/.agent-dashboard/hook-fields.jsonl` logs hook field names. If you ran the original probe, its `raw.jsonl` may still contain payload values.
+- New event records retain allowlisted metadata and generic attention reasons. Details of live agent-declared blockers and input requests are kept in memory and shown in the dashboard and local API until replay or restart. Session names, paths and account labels are stored and displayed. Older event records are sanitized for the dashboard on replay, but remain on disk until retention removes them. Historical `raw.jsonl` and manual event-log backups are separate files and are not automatically pruned.
 
 ## Connect Claude Code
 
