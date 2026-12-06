@@ -11,9 +11,15 @@ th,td{text-align:left;padding:6px 10px;border-bottom:1px solid #333}
 .running{color:#56d364}.reporting{color:#79c0ff}.ended{color:#888}
 #limits{margin-top:14px;color:#aaa}
 button{margin-top:10px}
+#attention{margin:18px 0;padding:14px;background:#1b1b1b;border-radius:8px}
+#attention h2{font-size:16px;margin:0 0 10px}
+.attention-item{padding:10px 0;border-top:1px solid #333}
+.attention-item button{margin:8px 8px 0 0}
+.muted{color:#aaa}
 </style></head><body>
 <h1>Agent Dashboard</h1>
 <div id="counts"></div>
+<section id="attention" aria-label="Needs attention"><h2>Needs attention</h2><div id="attention-list"></div><button id="show-hidden" type="button">Show acknowledged and snoozed</button></section>
 <table><thead><tr><th>Agent</th><th>Tool / account</th><th>Ticket</th><th>State</th><th>Age</th><th>Cost</th><th>Detail</th></tr></thead><tbody id="rows"></tbody></table>
 <div id="limits"></div>
 <h2 style="font-size:15px;margin:18px 0 6px">Jira</h2>
@@ -22,9 +28,53 @@ button{margin-top:10px}
 <script>
 const ALERT = ['waiting','blocked','failed','stalled'];
 const prev = {};
+let showHidden = false;
+let dismissed = {};
+try { dismissed = JSON.parse(localStorage.getItem('attention-dismissed') || '{}'); } catch {}
 const $ = (id) => document.getElementById(id);
 const age = (ms) => ms < 60e3 ? Math.round(ms/1e3)+'s' : ms < 3600e3 ? Math.round(ms/60e3)+'m' : Math.round(ms/3600e3)+'h';
 function cell(tr, text, cls){ const td = tr.insertCell(); td.textContent = text ?? ''; if(cls) td.className = cls; }
+function attentionKey(a) {
+  const since = a.state === 'stalled' ? a.last_ts : a.state_since;
+  return JSON.stringify([a.agent_id, a.state, a.reason || '', since || a.last_ts]);
+}
+function attention(d) {
+  const list = $('attention-list'); list.textContent = '';
+  const agents = d.agents.filter(a => ALERT.includes(a.state))
+    .sort((a,b) => ALERT.indexOf(a.state) - ALERT.indexOf(b.state) || a.last_ts - b.last_ts);
+  const active = new Set(agents.map(attentionKey));
+  for (const key of Object.keys(dismissed)) if (!active.has(key)) delete dismissed[key];
+  try { localStorage.setItem('attention-dismissed', JSON.stringify(dismissed)); } catch {}
+  let visible = 0, hidden = 0;
+  for (const a of agents) {
+    const key = attentionKey(a);
+    const dismissal = dismissed[key];
+    const isHidden = dismissal === 'acknowledged' || (typeof dismissal === 'number' && dismissal > Date.now());
+    if (isHidden && !showHidden) { hidden++; continue; }
+    visible++;
+    const item = document.createElement('div'); item.className = 'attention-item';
+    const title = document.createElement('strong'); title.textContent = a.agent_name; item.append(title);
+    const detail = document.createElement('div'); detail.className = a.state;
+    detail.textContent = `${a.state} · ${a.reason || 'No detail available'} · ${age(d.now - a.last_ts)}`;
+    item.append(detail);
+    const context = document.createElement('div'); context.className = 'muted';
+    context.textContent = `${a.tool} / ${a.account} · ${a.cwd || 'Project unknown'} · ${a.ticket || 'No ticket'} · Session ${a.agent_id}`;
+    item.append(context);
+    for (const [label, value] of isHidden ? [['Restore', null]] : [['Acknowledge', 'acknowledged'], ['Snooze 10 min', Date.now() + 600000]]) {
+      const button = document.createElement('button'); button.type = 'button'; button.textContent = label;
+      button.onclick = () => {
+        if (value === null) delete dismissed[key]; else dismissed[key] = value;
+        try { localStorage.setItem('attention-dismissed', JSON.stringify(dismissed)); } catch {}
+        attention(d);
+      };
+      item.append(button);
+    }
+    list.append(item);
+  }
+  if (!visible) list.textContent = hidden ? `${hidden} acknowledged or snoozed.` : 'No sessions need attention.';
+  $('show-hidden').textContent = showHidden ? 'Hide acknowledged and snoozed' : 'Show acknowledged and snoozed';
+}
+$('show-hidden').onclick = () => { showHidden = !showHidden; tick(); };
 async function tick(){
   let d; try { d = await (await fetch('/api/agents')).json(); } catch { return; }
   const counts = {}, rows = $('rows'); rows.textContent = '';
@@ -42,6 +92,7 @@ async function tick(){
   }
   $('counts').textContent = '';
   for (const [k,v] of Object.entries(counts)) { const s = document.createElement('span'); s.className = k; s.textContent = `${k}: ${v}`; $('counts').append(s); }
+  attention(d);
   jiraPanel(d.jira);
   $('limits').textContent =Object.entries(d.limits).map(([acc,l]) =>
     `${acc}: 5h ${l.five_hour ? Math.round(l.five_hour.used_percentage)+'%' : '-'}, 7d ${l.seven_day ? Math.round(l.seven_day.used_percentage)+'%' : '-'}`).join('   |   ');

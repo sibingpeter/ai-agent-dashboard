@@ -37,3 +37,11 @@ test('only the session waiting for permission needs attention, and close preserv
   assert.strictEqual(first.state, 'ended');
   assert.deepStrictEqual(first.last_outcome, { state: 'reporting', reason: 'Finished', ts: now + 2 });
 });
+
+test('a repeated permission wait receives a new transition time', () => {
+  const agent = {};
+  applyActivity(agent, { state: 'waiting', reason: 'permission request', ts: now });
+  applyActivity(agent, { state: 'running', ts: now + 1 });
+  applyActivity(agent, { state: 'waiting', reason: 'permission request', ts: now + 2 });
+  assert.strictEqual(agent.state_since, now + 2);
+});
