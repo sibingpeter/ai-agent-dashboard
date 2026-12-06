@@ -1,9 +1,22 @@
 // Derived state: only a *running* agent can become stalled; waiting/blocked are expected to be silent.
 const STALL_MS = 10 * 60 * 1000;
 
+function applyActivity(agent, event) {
+  agent.last_ts ??= event.ts;
+  // Older logs classified Claude's generic inactivity notice as an input request.
+  if (!event.state || (event.state === 'waiting' && event.reason === 'idle, waiting for input')) return;
+
+  if (event.reason != null || agent.state !== event.state) agent.reason = event.reason ?? '';
+  agent.state = event.state;
+  agent.last_ts = event.ts;
+  if (event.turn_finished || event.state === 'reporting' || event.state === 'failed') {
+    agent.last_outcome = { state: event.state, reason: agent.reason, ts: event.ts };
+  }
+}
+
 function derive(agent, now = Date.now()) {
   if (agent.state === 'running' && now - agent.last_ts > STALL_MS) return 'stalled';
   return agent.state;
 }
 
-module.exports = { derive, STALL_MS };
+module.exports = { applyActivity, derive, STALL_MS };

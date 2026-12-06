@@ -36,7 +36,9 @@ async function tick(){
     const tr = rows.insertRow();
     cell(tr, a.agent_name); cell(tr, `${a.tool} / ${a.account}`); cell(tr, a.ticket || '(none)');
     cell(tr, a.state === 'reporting' && a.ticket_open ? 'delivered, ticket open' : a.state, a.state); cell(tr, age(d.now - a.last_ts));
-    cell(tr, a.cost != null ? '$' + a.cost.toFixed(2) : ''); cell(tr, a.reason);
+    cell(tr, a.cost != null ? '$' + a.cost.toFixed(2) : '');
+    const outcome = a.state === 'ended' && a.last_outcome;
+    cell(tr, outcome ? `Last turn: ${outcome.state}${outcome.reason ? ' · ' + outcome.reason : ''}` : a.reason);
   }
   $('counts').textContent = '';
   for (const [k,v] of Object.entries(counts)) { const s = document.createElement('span'); s.className = k; s.textContent = `${k}: ${v}`; $('counts').append(s); }

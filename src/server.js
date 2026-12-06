@@ -3,23 +3,21 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const cfg = require('./config');
-const { derive } = require('./state');
+const { applyActivity, derive } = require('./state');
 const jira = require('./jira');
 
 const agents = new Map();
 let limits = Object.create(null); // per account: { five_hour, seven_day, ts }
 
 function apply(ev) {
-  const a = agents.get(ev.agent_id) || { agent_id: ev.agent_id, state: 'running', ticket: null };
+  const a = agents.get(ev.agent_id) || { agent_id: ev.agent_id, state: 'idle', ticket: null };
   for (const k of ['tool', 'account', 'cwd', 'agent_name', 'session_name'])
     if (ev[k] != null) a[k] = ev[k];
-  if (ev.reason != null || (ev.state && a.state !== ev.state)) a.reason = ev.reason ?? '';
-  if (ev.state) a.state = ev.state;
+  applyActivity(a, ev);
   if (ev.ticket) a.ticket = ev.ticket; // sticky once seen
   if (ev.cost != null) a.cost = ev.cost;
   if (ev.model) a.model = ev.model;
   if (ev.limits && ev.account) limits[ev.account] = { ...ev.limits, ts: ev.ts };
-  a.last_ts = ev.ts;
   agents.set(ev.agent_id, a);
 }
 

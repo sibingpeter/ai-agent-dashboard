@@ -8,28 +8,28 @@ const TICKET = /\bCC-\d+\b/;
 
 function map(p) {
   switch (p.hook_event_name) {
-    case 'SessionStart': case 'UserPromptSubmit': case 'PreToolUse': case 'PostToolUse': case 'PostToolUseFailure':
+    case 'SessionStart': return { state: 'idle' };
+    case 'UserPromptSubmit': case 'PreToolUse': case 'PostToolUse': case 'PostToolUseFailure':
       return { state: 'running' };
     case 'PermissionRequest': return { state: 'waiting', reason: 'permission request' };
     case 'Notification': {
       const t = p.notification_type || '';
       if (t === 'quota_auto_resume_fired') return { state: 'running' };
       if (t === 'permission_prompt') return { state: 'waiting', reason: 'permission prompt' };
-      if (t === 'idle_prompt') return { state: 'waiting', reason: 'idle, waiting for input' };
-      return {}; // unknown type: heartbeat only
+      return null;
     }
     case 'Stop': {
       // Agents declare these by starting their final message with a marker (see docs/agent-instructions.md).
       const msg = String(p.last_assistant_message || '').trim();
       const reason = msg.slice(0, 200);
-      if (/^BLOCKED:/i.test(msg)) return { state: 'blocked', reason };
-      if (/^NEEDS INPUT:/i.test(msg)) return { state: 'waiting', reason };
-      return { state: 'reporting', reason };
+      if (/^BLOCKED:/i.test(msg)) return { state: 'blocked', reason, turn_finished: true };
+      if (/^NEEDS INPUT:/i.test(msg)) return { state: 'waiting', reason, turn_finished: true };
+      return { state: 'reporting', reason, turn_finished: true };
     }
     case 'StopFailure':
       return p.error === 'rate_limit'
-        ? { state: 'blocked', reason: 'rate limit' }
-        : { state: 'failed', reason: 'stop failure' };
+        ? { state: 'blocked', reason: 'rate limit', turn_finished: true }
+        : { state: 'failed', reason: 'stop failure', turn_finished: true };
     case 'SessionEnd': return { state: 'ended', reason: p.reason || '' };
     default: return null;
   }
