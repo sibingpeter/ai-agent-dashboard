@@ -20,7 +20,14 @@ function map(p) {
       if (t === 'idle_prompt') return { state: 'waiting', reason: 'idle, waiting for input' };
       return {}; // unknown type: heartbeat only
     }
-    case 'Stop': return { state: 'reporting', reason: String(p.last_assistant_message || '').slice(0, 200) };
+    case 'Stop': {
+      // Agents declare these by starting their final message with a marker (see docs/agent-instructions.md).
+      const msg = String(p.last_assistant_message || '').trim();
+      const reason = msg.slice(0, 200);
+      if (/^BLOCKED:/i.test(msg)) return { state: 'blocked', reason };
+      if (/^NEEDS INPUT:/i.test(msg)) return { state: 'waiting', reason };
+      return { state: 'reporting', reason };
+    }
     case 'StopFailure': return { state: 'failed', reason: 'stop failure' };
     case 'SessionEnd': return { state: 'ended', reason: p.reason || '' };
     default: return null;

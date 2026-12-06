@@ -16,6 +16,8 @@ button{margin-top:10px}
 <div id="counts"></div>
 <table><thead><tr><th>Agent</th><th>Tool / account</th><th>Ticket</th><th>State</th><th>Age</th><th>Cost</th><th>Detail</th></tr></thead><tbody id="rows"></tbody></table>
 <div id="limits"></div>
+<h2 style="font-size:15px;margin:18px 0 6px">Jira</h2>
+<div id="jira"></div>
 <button id="n">Enable desktop notifications</button>
 <script>
 const ALERT = ['waiting','blocked','failed','stalled'];
@@ -33,13 +35,34 @@ async function tick(){
     prev[a.agent_id] = a.state;
     const tr = rows.insertRow();
     cell(tr, a.agent_name); cell(tr, `${a.tool} / ${a.account}`); cell(tr, a.ticket || '(none)');
-    cell(tr, a.state, a.state); cell(tr, age(d.now - a.last_ts));
+    cell(tr, a.state === 'reporting' && a.ticket_open ? 'delivered, ticket open' : a.state, a.state); cell(tr, age(d.now - a.last_ts));
     cell(tr, a.cost != null ? '$' + a.cost.toFixed(2) : ''); cell(tr, a.reason);
   }
   $('counts').textContent = '';
   for (const [k,v] of Object.entries(counts)) { const s = document.createElement('span'); s.className = k; s.textContent = `${k}: ${v}`; $('counts').append(s); }
-  $('limits').textContent = Object.entries(d.limits).map(([acc,l]) =>
+  jiraPanel(d.jira);
+  $('limits').textContent =Object.entries(d.limits).map(([acc,l]) =>
     `${acc}: 5h ${l.five_hour ? Math.round(l.five_hour.used_percentage)+'%' : '-'}, 7d ${l.seven_day ? Math.round(l.seven_day.used_percentage)+'%' : '-'}`).join('   |   ');
+}
+function jiraPanel(j){
+  const box = $('jira'); box.textContent = '';
+  const line = (t) => { const p = document.createElement('div'); p.textContent = t; box.append(p); return p; };
+  if (!j.configured) return line('Not configured: create ~/.agent-dashboard/jira.json (see README).');
+  if (j.error) line('Jira error: ' + j.error + (j.fetched_at ? ' (showing data from last success)' : ''));
+  line(`Open: ${j.open.length}   Blocked: ${j.blockers.length}   Done today: ${j.done_today.length}   Done this week: ${j.done_week.length}`);
+  const list = (title, items, extra) => {
+    if (!items.length) return;
+    const h = line(title); h.style.marginTop = '8px'; h.style.fontWeight = '600';
+    for (const t of items) {
+      const p = document.createElement('div');
+      if (/^[A-Z][A-Z0-9]*-\d+$/.test(t.key)) { const a = document.createElement('a'); a.href = `https://${j.site}/browse/${t.key}`; a.target = '_blank'; a.rel = 'noopener'; a.style.color = '#79c0ff'; a.textContent = t.key; p.append(a); }
+      p.append(` ${t.status || ''} ${extra ? extra(t) : ''} ${t.summary || ''}`);
+      box.append(p);
+    }
+  };
+  list('Blocked', j.blockers, (t) => `(by ${t.blocked_by.join(', ')})`);
+  list('Pending', j.open.filter((t) => !t.blocked_by.length));
+  list('Done this week', j.done_week);
 }
 $('n').onclick = () => Notification.requestPermission();
 tick(); setInterval(tick, 3000);

@@ -4,6 +4,7 @@ const path = require('path');
 const crypto = require('crypto');
 const cfg = require('./config');
 const { derive } = require('./state');
+const jira = require('./jira');
 
 const agents = new Map();
 const limits = {}; // per account: { five_hour, seven_day, ts }
@@ -33,7 +34,10 @@ function prune() {
 
 const view = () => {
   const now = Date.now();
-  return [...agents.values()].map((a) => ({ ...a, state: derive(a, now) })).sort((x, y) => y.last_ts - x.last_ts);
+  const open = new Set(jira.state.open.map((t) => t.key));
+  return [...agents.values()]
+    .map((a) => ({ ...a, state: derive(a, now), ticket_open: open.has(a.ticket) })) // reporting + ticket_open = "delivered, ticket open"
+    .sort((x, y) => y.last_ts - x.last_ts);
 };
 
 const send = (res, code, body, type = 'application/json') => {
@@ -63,13 +67,15 @@ const server = http.createServer((req, res) => {
     });
     return;
   }
-  if (req.method === 'GET' && req.url === '/api/agents') return send(res, 200, JSON.stringify({ now: Date.now(), agents: view(), limits }));
+  if (req.method === 'GET' && req.url === '/api/agents') return send(res, 200, JSON.stringify({ now: Date.now(), agents: view(), limits, jira: jira.state }));
   if (req.method === 'GET' && req.url === '/api/summary') {
     const v = view();
     const counts = {};
     v.forEach((a) => { counts[a.state] = (counts[a.state] || 0) + 1; });
     const needs = v.filter((a) => ['waiting', 'blocked', 'failed', 'stalled'].includes(a.state));
-    return send(res, 200, JSON.stringify({ counts, needs_attention: needs, limits }));
+    const j = jira.state;
+    const jira_summary = { configured: j.configured, error: j.error, open: j.open.length, blockers: j.blockers, done_today: j.done_today.length, done_week: j.done_week.length };
+    return send(res, 200, JSON.stringify({ counts, needs_attention: needs, limits, jira: jira_summary }));
   }
   if (req.method === 'GET' && (req.url === '/' || req.url === '/index.html'))
     return send(res, 200, fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html')), 'text/html');
@@ -77,5 +83,6 @@ const server = http.createServer((req, res) => {
 });
 
 prune();
+jira.start();
 setInterval(prune, 24 * 3600 * 1000).unref();
 server.listen(cfg.port, '127.0.0.1', () => console.log(`dashboard on http://127.0.0.1:${cfg.port}`));
