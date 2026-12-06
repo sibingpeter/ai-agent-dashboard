@@ -4,6 +4,8 @@ Read the relevant code and README.md before changing behavior. Use docs/agent-da
 
 Use GitHub Issues to coordinate dashboard work. Search for an existing issue and follow docs/github-issues-workflow.md for scope, milestones, handoffs and completion. Respect the user's authorization for GitHub writes and continue local work when issue access is unavailable.
 
+Run standalone GitHub tasks, such as PR and issue reads, comments, description edits and `gh` operations, on a lightweight model where the tool supports model selection; in Claude Code, delegate them to a subagent with `model: "haiku"`. Give it the exact command or content, and keep review and analysis on the main model. Review roles such as pr-reviewer and copilot-triage run their own read-only `gh` queries.
+
 Use the GitHub account `sibingpeter` for this project and repository. Verify the account before GitHub operations; select its credentials for the command without changing the user's global active account. Preserve normal authorization requirements for external writes.
 
 ## Project agent roles
@@ -14,6 +16,7 @@ When the user asks for a role by name, read and follow its instructions below. T
 - **copilot-triage**: .claude/agents/copilot-triage.md for read-only PR feedback triage.
 - **env-verifier**: .claude/agents/env-verifier.md for local environment and session checks.
 - **prepush-reviewer**: .claude/agents/prepush-reviewer.md for a read-only change review.
+- **pr-reviewer**: .claude/agents/pr-reviewer.md for an independent read-only review of a GitHub PR against its base.
 
 Use available delegation tools when delegation is authorized and supported. Otherwise perform the requested role directly, and report any checks that require unavailable capabilities.
 
