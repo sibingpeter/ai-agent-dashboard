@@ -1,0 +1,29 @@
+# AI agent dashboard
+
+Read the relevant code and README.md before changing behavior. Use docs/agent-dashboard-product-map.md when planning dashboard features. Follow the user's scope and instructions.
+
+Use GitHub Issues to coordinate dashboard work. Search for an existing issue and follow docs/github-issues-workflow.md for scope, milestones, handoffs and completion. Respect the user's authorization for GitHub writes and continue local work when issue access is unavailable.
+
+Trace event changes from Claude hooks or status line through the collector, replay, API, browser and terminal as applicable. Preserve compatibility with existing event logs. Run the relevant checks, including `npm test` for application changes, and report what was verified.
+
+The collector uses port 4777 by default and stores data under `~/.agent-dashboard/`. Before restarting it, identify the listening process and preserve the user's sessions and data. Avoid exposing tokens, Jira credentials, prompts, or transcript content in output.
+
+## Review and GitHub
+
+When reviewing changes before a requested commit or push, inspect staged, unstaged and relevant untracked changes against the request. When a PR base is known, inspect the branch diff. Trace changed behavior through its callers.
+
+- Collector and hooks: check loopback binding, token checks, older event replay, retention, session identity, failure handling and agent continuity.
+- Views: check state transitions, empty and stale data, attention notifications, accessibility and untrusted text.
+- Jira: check read-only behavior, stale data and credential handling.
+
+Run appropriate tests and report actionable findings with the file, failure scenario and evidence. Fix issues within the authorized task and identify remaining verification gaps.
+
+For a requested pre-push review, use .cursor/skills/pre-push-code-reviewer/SKILL.md. For a behavioral QA pass, use .cursor/skills/qa-manual-tester/SKILL.md. These project workflows can be read by Claude, Cursor, Codex and other agents.
+
+When asked to triage PR feedback, identify the current head and base. Read review summaries, inline comments, unresolved threads and relevant issue comments, paginating results. Check whether each review applies to the current head. Evaluate findings against the code, and report inaccessible feedback and outstanding checks. When authorized to respond, explain the resolution and commit in addressed threads and resolve them as appropriate.
+
+## Jira
+
+Use the user's task and project context to determine whether a Jira issue applies. When a ticket is supplied, check its requirements before implementing and include its key in relevant task notes or PR context. Dashboard work can be ad hoc when no ticket is specified.
+
+The dashboard's Jira integration is read-only. For Commercial Caffeine work, follow the ticket and docs/agent-instructions.md. Carry out Jira comments, transitions, worklogs or ticket creation only when authorized. Verify the outcome and protect credentials.

@@ -1,0 +1,8 @@
+---
+description: Review dashboard changes before a requested commit or push
+alwaysApply: false
+---
+
+# Pre-push review
+
+Follow the Review and GitHub section of the repository-root AGENTS.md.

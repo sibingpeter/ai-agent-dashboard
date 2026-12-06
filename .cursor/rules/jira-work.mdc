@@ -1,0 +1,8 @@
+---
+description: Handle Jira context and writes for dashboard work when requested
+alwaysApply: false
+---
+
+# Jira work
+
+Follow the Jira section of the repository-root AGENTS.md.
