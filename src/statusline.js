@@ -13,6 +13,7 @@ process.stdin.on('end', () => {
     if (!s.session_id) return process.exit(0);
     post({ agent_id: s.session_id, tool: 'claude', account: account(), cwd: s.cwd,
       agent_name: path.basename(s.cwd || '') || s.session_id.slice(0, 8),
+      session_name: typeof s.session_name === 'string' ? s.session_name.trim() || undefined : undefined,
       cost: s.cost && s.cost.total_cost_usd, model: s.model && (s.model.display_name || s.model.id),
       limits: rl.five_hour || rl.seven_day ? rl : undefined }, () => process.exit(0));
   } catch { process.exit(0); }

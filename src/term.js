@@ -11,8 +11,9 @@ function draw() {
     res.on('end', () => {
       const d = JSON.parse(b);
       const accountWidth = d.agents.reduce((width, a) => Math.max(width, `${a.tool}/${a.account}`.length + 2), 12);
-      const out = ['AGENT DASHBOARD', '', pad('AGENT', 22) + pad('ACCOUNT', accountWidth) + pad('TICKET', 10) + pad('STATE', 10) + pad('AGE', 6) + 'DETAIL'];
-      d.agents.forEach((a) => out.push(pad(a.agent_name, 22) + pad(`${a.tool}/${a.account}`, accountWidth) + pad(a.ticket || '-', 10) + pad(a.state, 10) + pad(age(d.now - a.last_ts), 6) + pad(a.reason, 40)));
+      const agentWidth = d.agents.reduce((width, a) => Math.max(width, String(a.agent_name ?? '').length + 2), 22);
+      const out = ['AGENT DASHBOARD', '', pad('AGENT', agentWidth) + pad('ACCOUNT', accountWidth) + pad('TICKET', 10) + pad('STATE', 10) + pad('AGE', 6) + 'DETAIL'];
+      d.agents.forEach((a) => out.push(pad(a.agent_name, agentWidth) + pad(`${a.tool}/${a.account}`, accountWidth) + pad(a.ticket || '-', 10) + pad(a.state, 10) + pad(age(d.now - a.last_ts), 6) + pad(a.reason, 40)));
       out.push('', Object.entries(d.limits).map(([k, l]) => `${k}: 5h ${l.five_hour ? Math.round(l.five_hour.used_percentage) + '%' : '-'} 7d ${l.seven_day ? Math.round(l.seven_day.used_percentage) + '%' : '-'}`).join(' | '));
       process.stdout.write('\x1Bc' + out.join('\n') + '\n');
     });

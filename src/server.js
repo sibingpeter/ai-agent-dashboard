@@ -11,7 +11,7 @@ let limits = Object.create(null); // per account: { five_hour, seven_day, ts }
 
 function apply(ev) {
   const a = agents.get(ev.agent_id) || { agent_id: ev.agent_id, state: 'running', ticket: null };
-  for (const k of ['tool', 'account', 'cwd', 'agent_name'])
+  for (const k of ['tool', 'account', 'cwd', 'agent_name', 'session_name'])
     if (ev[k] != null) a[k] = ev[k];
   if (ev.reason != null || (ev.state && a.state !== ev.state)) a.reason = ev.reason ?? '';
   if (ev.state) a.state = ev.state;
@@ -39,7 +39,12 @@ const view = () => {
   const now = Date.now();
   const open = new Set(jira.state.open.map((t) => t.key));
   return [...agents.values()]
-    .map((a) => ({ ...a, state: derive(a, now), ticket_open: open.has(a.ticket) })) // reporting + ticket_open = "delivered, ticket open"
+    .map((a) => ({
+      ...a,
+      agent_name: a.session_name ? `${a.agent_name || a.agent_id}\\${a.session_name}` : a.agent_name,
+      state: derive(a, now),
+      ticket_open: open.has(a.ticket),
+    }))
     .sort((x, y) => y.last_ts - x.last_ts);
 };
 
