@@ -5,6 +5,8 @@ This is a dashboard that will let the user keep on top of all the activities acr
 
 Dashboard work is tracked in [GitHub Issues](https://github.com/sibingpeter/ai-agent-dashboard/issues). The [issue workflow](docs/github-issues-workflow.md) describes how to capture scope, progress, verification and handoffs. The [product map](docs/agent-dashboard-product-map.md) holds research and feature direction.
 
+For coordinated work in Codex, Claude Code, or Cursor, ask to use **chief-of-staff** or **COS** followed by the task. The shared [agent instructions](AGENTS.md) identify the role and specialist workflows. Claude Code can also start the role with `claude --agent chief-of-staff`.
+
 ## v1
 - `npm start` runs the collector on 127.0.0.1:4777; open http://127.0.0.1:4777 or run `npm run term`.
 - Claude hooks (`src/hook.js`) and the status line (`src/statusline.js`) post to it. Token and event log live in `~/.agent-dashboard/`.

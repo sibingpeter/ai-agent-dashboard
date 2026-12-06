@@ -27,7 +27,14 @@ function prune() {
   const keep = fs.readFileSync(cfg.eventsFile, 'utf8').split('\n').filter((l) => {
     try { return JSON.parse(l).ts >= cutoff; } catch { return false; }
   });
-  fs.writeFileSync(cfg.eventsFile, keep.length ? keep.join('\n') + '\n' : '');
+  const temporary = `${cfg.eventsFile}.${process.pid}.${crypto.randomBytes(8).toString('hex')}.tmp`;
+  try {
+    fs.writeFileSync(temporary, keep.length ? keep.join('\n') + '\n' : '', { flag: 'wx', mode: 0o600 });
+    fs.renameSync(temporary, cfg.eventsFile);
+  } catch (err) {
+    try { fs.unlinkSync(temporary); } catch {}
+    console.error('Dashboard event log pruning failed:', err.code || err.message);
+  }
   agents.clear();
   limits = Object.create(null);
   keep.forEach((l) => apply(JSON.parse(l)));
@@ -88,7 +95,9 @@ const server = http.createServer((req, res) => {
   send(res, 404, '');
 });
 
-prune();
-jira.start();
-setInterval(prune, 24 * 3600 * 1000).unref();
-server.listen(cfg.port, '127.0.0.1', () => console.log(`dashboard on http://127.0.0.1:${cfg.port}`));
+server.listen(cfg.port, '127.0.0.1', () => {
+  prune();
+  jira.start();
+  setInterval(prune, 24 * 3600 * 1000).unref();
+  console.log(`dashboard on http://127.0.0.1:${cfg.port}`);
+});

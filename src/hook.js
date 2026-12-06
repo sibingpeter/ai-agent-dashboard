@@ -15,7 +15,7 @@ function map(p) {
     case 'Notification': {
       const t = p.notification_type || '';
       if (t === 'quota_auto_resume_fired') return { state: 'running' };
-      if (t === 'permission_prompt') return { state: 'waiting', reason: 'permission prompt' };
+      if (t === 'permission_prompt') return { state: 'waiting', reason: 'permission request' };
       return null;
     }
     case 'Stop': {

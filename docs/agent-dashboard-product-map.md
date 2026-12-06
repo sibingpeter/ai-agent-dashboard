@@ -5,6 +5,8 @@
 
 Use [GitHub Issues](https://github.com/sibingpeter/ai-agent-dashboard/issues) to track implementation scope, current status and handoffs for this roadmap. Follow the [issue workflow](github-issues-workflow.md) when turning a capability into work.
 
+The active backlog is tracked in [notification deduplication #2](https://github.com/sibingpeter/ai-agent-dashboard/issues/2), [collector durability #3](https://github.com/sibingpeter/ai-agent-dashboard/issues/3), [session timeline #4](https://github.com/sibingpeter/ai-agent-dashboard/issues/4), [attention handoff #5](https://github.com/sibingpeter/ai-agent-dashboard/issues/5), [provider adapters #6](https://github.com/sibingpeter/ai-agent-dashboard/issues/6), [Jira work view #7](https://github.com/sibingpeter/ai-agent-dashboard/issues/7), [usage alerts #8](https://github.com/sibingpeter/ai-agent-dashboard/issues/8), and [Claude event accuracy #9](https://github.com/sibingpeter/ai-agent-dashboard/issues/9).
+
 ## Product direction
 
 Build the local inbox for a developer running several coding sessions across accounts, repos and harnesses. A glance should answer **what needs me now, why, and where do I act?** Pair that with a timeline for answering **what changed while I was away?** Keep Jira as the work record and use the original agent client for interaction. Start with Windows and the web and terminal views already in the repo.

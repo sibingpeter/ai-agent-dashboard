@@ -45,3 +45,11 @@ test('a repeated permission wait receives a new transition time', () => {
   applyActivity(agent, { state: 'waiting', reason: 'permission request', ts: now + 2 });
   assert.strictEqual(agent.state_since, now + 2);
 });
+
+test('a delayed permission notification does not create a second wait', () => {
+  const agent = {};
+  applyActivity(agent, { state: 'waiting', reason: 'permission request', ts: now });
+  applyActivity(agent, { state: 'waiting', reason: 'permission prompt', ts: now + 1 });
+  assert.strictEqual(agent.state_since, now);
+  assert.strictEqual(agent.reason, 'permission request');
+});

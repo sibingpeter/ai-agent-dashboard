@@ -27,7 +27,12 @@ button{margin-top:10px}
 <button id="n">Enable desktop notifications</button>
 <script>
 const ALERT = ['waiting','blocked','failed','stalled'];
-const prev = {};
+let notified = new Map();
+const pendingNotifications = new Set();
+try {
+  const saved = JSON.parse(localStorage.getItem('attention-notified') || '[]');
+  if (Array.isArray(saved)) notified = new Map(saved);
+} catch {}
 let showHidden = false;
 let dismissed = {};
 try { dismissed = JSON.parse(localStorage.getItem('attention-dismissed') || '{}'); } catch {}
@@ -37,6 +42,33 @@ function cell(tr, text, cls){ const td = tr.insertCell(); td.textContent = text 
 function attentionKey(a) {
   const since = a.state === 'stalled' ? a.last_ts : a.state_since;
   return JSON.stringify([a.agent_id, a.state, a.reason || '', since || a.last_ts]);
+}
+function notifyAttention(agent) {
+  if (!ALERT.includes(agent.state) || typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+  const key = attentionKey(agent);
+  if (pendingNotifications.has(key)) return;
+  const send = (refresh) => {
+    if (refresh) {
+      try {
+        const saved = JSON.parse(localStorage.getItem('attention-notified') || '[]');
+        if (Array.isArray(saved)) for (const [id, value] of saved) notified.set(id, value);
+      } catch {}
+    }
+    if (notified.get(agent.agent_id) === key) return;
+    try {
+      new Notification(`${agent.agent_name}: ${agent.state}`, { body: agent.reason || '' });
+      notified.set(agent.agent_id, key);
+      try { localStorage.setItem('attention-notified', JSON.stringify([...notified])); } catch {}
+    } catch {}
+  };
+  if (typeof navigator === 'undefined' || !navigator.locks) {
+    send(false);
+    return;
+  }
+  pendingNotifications.add(key);
+  return navigator.locks.request('agent-dashboard-notifications', () => send(true))
+    .catch(() => send(false))
+    .finally(() => pendingNotifications.delete(key));
 }
 function attention(d) {
   const list = $('attention-list'); list.textContent = '';
@@ -80,9 +112,7 @@ async function tick(){
   const counts = {}, rows = $('rows'); rows.textContent = '';
   for (const a of d.agents) {
     counts[a.state] = (counts[a.state]||0)+1;
-    if (ALERT.includes(a.state) && prev[a.agent_id] !== a.state && Notification.permission === 'granted')
-      new Notification(`${a.agent_name}: ${a.state}`, { body: a.reason || '' });
-    prev[a.agent_id] = a.state;
+    notifyAttention(a);
     const tr = rows.insertRow();
     cell(tr, a.agent_name); cell(tr, `${a.tool} / ${a.account}`); cell(tr, a.ticket || '(none)');
     cell(tr, a.state === 'reporting' && a.ticket_open ? 'delivered, ticket open' : a.state, a.state); cell(tr, age(d.now - a.last_ts));
