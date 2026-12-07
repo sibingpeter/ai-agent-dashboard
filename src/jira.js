@@ -70,29 +70,42 @@ function get(c, urlPath) {
 async function search(c, jql) {
   const out = [];
   let token = '';
-  for (let page = 0; page < 5; page++) {
+  const seen = new Set();
+  for (let page = 0; page < 1000; page++) {
     const q = `/rest/api/3/search/jql?jql=${encodeURIComponent(jql)}&maxResults=100&fields=summary,status,issuelinks,resolutiondate` + (token ? `&nextPageToken=${encodeURIComponent(token)}` : '');
     const r = await get(c, q);
+    if (!r || !Array.isArray(r.issues)) throw new Error('Jira bad response');
     out.push(...r.issues);
-    if (!r.nextPageToken) break;
+    if (r.nextPageToken == null || r.nextPageToken === '') return out;
+    if (typeof r.nextPageToken !== 'string' || seen.has(r.nextPageToken)) throw new Error('Jira invalid pagination token');
+    seen.add(r.nextPageToken);
     token = r.nextPageToken;
   }
-  return out;
+  throw new Error('Jira pagination limit reached');
 }
 
 const state = { configured: false, error: null, fetched_at: null, site: null, open: [], blockers: [], done_today: [], done_week: [] };
+let refreshing = false;
 
 async function refresh() {
-  let c;
-  try { c = JSON.parse(fs.readFileSync(path.join(cfg.dir, 'jira.json'), 'utf8')); } catch { state.configured = false; return; }
-  state.configured = true;
-  state.site = c.site;
+  if (refreshing) return;
+  refreshing = true;
   try {
-    const q = queries(c);
-    const [o, d] = await Promise.all([search(c, q.open), search(c, q.done)]);
-    Object.assign(state, classify(o, d, q.tag), { error: null, fetched_at: Date.now() });
-  } catch (e) {
-    state.error = e.message; // messages are built above and never include credentials
+    let c;
+    try { c = JSON.parse(fs.readFileSync(path.join(cfg.dir, 'jira.json'), 'utf8')); } catch { state.configured = false; return; }
+    state.configured = true;
+    state.site = c.site;
+    try {
+      const q = queries(c);
+      const results = await Promise.allSettled([search(c, q.open), search(c, q.done)]);
+      const failed = results.find((result) => result.status === 'rejected');
+      if (failed) throw failed.reason;
+      Object.assign(state, classify(results[0].value, results[1].value, q.tag), { error: null, fetched_at: Date.now() });
+    } catch (e) {
+      state.error = e.message; // messages are built above and never include credentials
+    }
+  } finally {
+    refreshing = false;
   }
 }
 

@@ -5,13 +5,18 @@ const path = require('path');
 const crypto = require('crypto');
 const cfg = require('./config');
 const { applyActivity, derive } = require('./state');
-const { timeline } = require('./timeline');
+const { createTimeline, addTimelineEvent, recentTransitions } = require('./timeline');
 const { sanitizeEvent } = require('./event');
 const jira = require('./jira');
 
+// An empty token would let any local process or web page post events without one.
+if (String(cfg.token || '').length < 16) {
+  throw new Error(`Dashboard token is missing or too short. Delete ${path.join(cfg.dir, 'token')} and restart the collector.`);
+}
+
 const agents = new Map();
 let limits = Object.create(null); // per account: { five_hour, seven_day, ts }
-let timelineCache = { signature: null, events: [] };
+let history = createTimeline();
 
 function apply(ev) {
   const a = agents.get(ev.agent_id) || { agent_id: ev.agent_id, state: 'idle', ticket: null };
@@ -44,9 +49,12 @@ function prune() {
   }
   agents.clear();
   limits = Object.create(null);
+  history = createTimeline();
   keep.forEach((l) => {
     const event = sanitizeEvent(JSON.parse(l));
-    if (event) apply(event);
+    if (!event) return;
+    apply(event);
+    addTimelineEvent(history, event, cutoff);
   });
 }
 
@@ -85,7 +93,7 @@ const server = http.createServer((req, res) => {
         if (!ev) return send(res, 400, '');
         ev.ts = Date.now(); // server clock; client clocks are not trusted
         fs.appendFileSync(cfg.eventsFile, JSON.stringify(ev) + '\n');
-        timelineCache.signature = null;
+        addTimelineEvent(history, ev, 0);
         let liveEvent = ev;
         if (ev.turn_finished && typeof input.reason === 'string' &&
             ((ev.state === 'blocked' && /^BLOCKED:/i.test(input.reason)) ||
@@ -100,17 +108,8 @@ const server = http.createServer((req, res) => {
   }
   if (req.method === 'GET' && req.url === '/api/agents') return send(res, 200, JSON.stringify({ now: Date.now(), agents: view(), limits, jira: jira.state }));
   if (req.method === 'GET' && req.url === '/api/timeline') {
-    try {
-      const stat = fs.existsSync(cfg.eventsFile) ? fs.statSync(cfg.eventsFile) : null;
-      const signature = stat ? `${stat.size}:${stat.mtimeMs}` : 'empty';
-      if (timelineCache.signature !== signature) {
-        const content = stat ? fs.readFileSync(cfg.eventsFile, 'utf8') : '';
-        timelineCache = { signature, events: timeline(content, Date.now() - cfg.retentionMs) };
-      }
-      return send(res, 200, JSON.stringify({ events: timelineCache.events.filter(event => event.ts >= Date.now() - cfg.retentionMs) }));
-    } catch {
-      return send(res, 500, JSON.stringify({ error: 'Timeline unavailable' }));
-    }
+    const cutoff = Date.now() - cfg.retentionMs;
+    return send(res, 200, JSON.stringify({ events: recentTransitions(history).filter(event => event.ts >= cutoff) }));
   }
   if (req.method === 'GET' && req.url === '/api/summary') {
     const v = view();

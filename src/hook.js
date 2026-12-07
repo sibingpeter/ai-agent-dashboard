@@ -9,7 +9,9 @@ const TICKET = /\bCC-\d+\b/;
 function map(p) {
   switch (p.hook_event_name) {
     case 'SessionStart': return { state: 'idle' };
-    case 'UserPromptSubmit': case 'PreToolUse':
+    case 'SubagentStop': return p.agent_id ? { state: 'running', permission_phase: 'actor_end' } : null;
+    case 'UserPromptSubmit': return { state: 'running', permission_phase: 'prompt' };
+    case 'PreToolUse':
       return { state: 'running', permission_phase: 'start' };
     case 'PostToolUse': case 'PostToolUseFailure':
       return { state: 'running', permission_phase: 'resolved' };
@@ -58,12 +60,15 @@ process.stdin.on('end', () => {
       }
     } catch {}
     const m = map(p);
-    if (!m || p.agent_id) return process.exit(0); // unmapped event, or a subagent's
+    // A subagent's tool and permission events count as activity on its parent session; its
+    // lifecycle events (stop, failure, start, end) must not finish or end the parent.
+    if (!m || (p.agent_id && !m.permission_phase)) return process.exit(0);
     let ticket = null;
     if (p.hook_event_name === 'UserPromptSubmit') ticket = (String(p.prompt || '').match(TICKET) || [])[0] || null;
     if (!ticket && ['SessionStart', 'UserPromptSubmit'].includes(p.hook_event_name)) ticket = branchTicket(p.cwd);
     post({ agent_id: p.session_id, tool: 'claude', account: account(), client: client(), cwd: p.cwd,
-      agent_name: path.basename(p.cwd || '') || p.session_id.slice(0, 8), ticket, ...m }, () => process.exit(0));
+      agent_name: path.basename(p.cwd || '') || p.session_id.slice(0, 8), ticket,
+      actor_id: p.agent_id, tool_use_id: p.tool_use_id, ...m }, () => process.exit(0));
   } catch { process.exit(0); }
 });
 setTimeout(() => process.exit(0), 4000).unref();

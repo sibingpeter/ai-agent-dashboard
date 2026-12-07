@@ -36,6 +36,7 @@ restore it later.
     "Notification": [{"hooks":[{"type":"command","command":"node \"/absolute/path/to/ai-agent-dashboard/src/hook.js\""}]}],
     "Stop": [{"hooks":[{"type":"command","command":"node \"/absolute/path/to/ai-agent-dashboard/src/hook.js\""}]}],
     "StopFailure": [{"hooks":[{"type":"command","command":"node \"/absolute/path/to/ai-agent-dashboard/src/hook.js\""}]}],
+    "SubagentStop": [{"hooks":[{"type":"command","command":"node \"/absolute/path/to/ai-agent-dashboard/src/hook.js\""}]}],
     "SessionEnd": [{"hooks":[{"type":"command","command":"node \"/absolute/path/to/ai-agent-dashboard/src/hook.js\""}]}]
   }
 }

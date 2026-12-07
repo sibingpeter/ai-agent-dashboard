@@ -19,3 +19,9 @@ test('legacy reporting text is removed while state and identity survive', () => 
     { agent_id: 'a', version: 1, agent_name: 'project', ts: 1, state: 'reporting' });
   assert.equal(sanitizeEvent({ agent_id: '' }), null);
 });
+
+test('subagent and tool identifiers survive storage for replay', () => {
+  const event = sanitizeEvent({ agent_id: 'parent', actor_id: 'child', tool_use_id: 'tool-1', state: 'waiting', permission_phase: 'request', ts: 1 });
+  assert.equal(event.actor_id, 'child');
+  assert.equal(event.tool_use_id, 'tool-1');
+});

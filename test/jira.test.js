@@ -1,6 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { queries, classify, startOfWeek } = require('../src/jira');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const { EventEmitter } = require('node:events');
 
 const TAG = '[COMMERCIAL_CAFFEINE]';
 const issue = (key, summary, extra = {}) => ({ key, fields: { summary, status: { name: 'In Progress' }, ...extra } });
@@ -31,4 +34,58 @@ test('classify re-checks exact tag, finds unresolved blockers, splits today/week
   assert.deepStrictEqual(r.blockers[0].blocked_by, ['CC-9']);
   assert.deepStrictEqual(r.done_today.map((t) => t.key), ['CC-3']);
   assert.strictEqual(r.done_week.length, 2);
+});
+
+function searchWithPages(pages) {
+  const source = fs.readFileSync(require.resolve('../src/jira'), 'utf8');
+  let calls = 0;
+  const https = {
+    get(options, callback) {
+      const request = new EventEmitter();
+      request.destroy = () => {};
+      process.nextTick(() => {
+        const response = new EventEmitter();
+        response.statusCode = 200;
+        callback(response);
+        const page = pages[calls++];
+        response.emit('data', JSON.stringify(typeof page === 'function' ? page(options) : page));
+        response.emit('end');
+      });
+      return request;
+    },
+  };
+  const context = {
+    require: name => name === 'https' ? https : name === './config' ? { dir: '.' } : require(name),
+    module: { exports: {} },
+    Buffer,
+    URL,
+  };
+  vm.runInNewContext(source + '\nthis.runSearch = search;', context);
+  return { search: () => context.runSearch({ site: 'example', email: 'test', token: 'test' }, 'query'), calls: () => calls };
+}
+
+test('search retrieves all pages beyond 500 results', async () => {
+  const pages = Array.from({ length: 7 }, (_, index) => ({
+    issues: Array.from({ length: 100 }, (_, issueIndex) => ({ key: `${index}-${issueIndex}` })),
+    ...(index < 6 ? { nextPageToken: `page ${index + 1}` } : {}),
+  }));
+  const secondPage = pages[1];
+  pages[1] = (options) => {
+    assert.match(options.path, /nextPageToken=page%201/);
+    return secondPage;
+  };
+  const result = searchWithPages(pages);
+  const issues = await result.search();
+  assert.strictEqual(issues.length, 700);
+  assert.strictEqual(issues[600].key, '6-0');
+  assert.strictEqual(result.calls(), 7);
+});
+
+test('search reports repeated or malformed pagination instead of partial results', async () => {
+  const repeated = searchWithPages([{ issues: [], nextPageToken: 'same' }, { issues: [], nextPageToken: 'same' }]);
+  await assert.rejects(repeated.search(), /invalid pagination token/);
+  const malformed = searchWithPages([{ issues: [], nextPageToken: 7 }]);
+  await assert.rejects(malformed.search(), /invalid pagination token/);
+  const invalidPage = searchWithPages([{ nextPageToken: 'next' }]);
+  await assert.rejects(invalidPage.search(), /bad response/);
 });

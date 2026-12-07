@@ -56,8 +56,8 @@ test('a delayed permission notification does not create a second wait', () => {
 
 test('a notification after a resolved request appears as a possible wait', () => {
   const agent = {};
-  applyActivity(agent, { state: 'waiting', reason: 'permission request', permission_phase: 'request', ts: now });
-  applyActivity(agent, { state: 'running', permission_phase: 'resolved', ts: now + 1 });
+  applyActivity(agent, { state: 'waiting', reason: 'permission request', permission_phase: 'request', tool_use_id: 'tool', ts: now });
+  applyActivity(agent, { state: 'running', permission_phase: 'resolved', tool_use_id: 'tool', ts: now + 1 });
   applyActivity(agent, { state: 'waiting', reason: 'permission request', permission_phase: 'notification', ts: now + 2 });
   assert.strictEqual(agent.state, 'waiting');
   assert.strictEqual(agent.reason, 'possible permission request');
@@ -68,8 +68,8 @@ test('a notification after a resolved request appears as a possible wait', () =>
 
 test('a notification-only wait after an explicit request remains visible', () => {
   const agent = {};
-  applyActivity(agent, { state: 'waiting', reason: 'permission request', permission_phase: 'request', ts: now });
-  applyActivity(agent, { state: 'running', permission_phase: 'resolved', ts: now + 1 });
+  applyActivity(agent, { state: 'waiting', reason: 'permission request', permission_phase: 'request', tool_use_id: 'tool', ts: now });
+  applyActivity(agent, { state: 'running', permission_phase: 'resolved', tool_use_id: 'tool', ts: now + 1 });
   applyActivity(agent, { state: 'waiting', reason: 'permission request', permission_phase: 'notification', ts: now + 2 });
   assert.strictEqual(agent.state, 'waiting');
   assert.strictEqual(agent.reason, 'possible permission request');
@@ -87,10 +87,142 @@ test('late permission notifications do not reopen ended sessions', () => {
   assert.strictEqual(agent.reason, 'possible permission request');
 });
 
+test('late parent tool hooks do not reopen ended sessions', () => {
+  for (const phase of ['start', 'resolved']) {
+    const agent = {};
+    applyActivity(agent, { state: 'ended', ts: now });
+    applyActivity(agent, { state: 'running', permission_phase: phase, ts: now + 1 });
+    assert.strictEqual(agent.state, 'ended');
+    applyActivity(agent, { state: 'idle', ts: now + 2 });
+    applyActivity(agent, { state: 'running', permission_phase: phase, ts: now + 3 });
+    assert.strictEqual(agent.state, 'running');
+  }
+});
+
+test('late parent requests and stop events cannot reopen ended sessions', () => {
+  for (const late of [
+    { state: 'waiting', reason: 'permission request', permission_phase: 'request' },
+    { state: 'reporting', turn_finished: true },
+    { state: 'failed', turn_finished: true },
+  ]) {
+    const agent = {};
+    applyActivity(agent, { state: 'ended', ts: now });
+    applyActivity(agent, { ...late, ts: now + 1 });
+    assert.strictEqual(agent.state, 'ended');
+    applyActivity(agent, { state: 'running', permission_phase: 'prompt', ts: now + 2 });
+    assert.strictEqual(agent.state, 'running');
+  }
+});
+
+test('legacy phase-less running events can resume ended sessions', () => {
+  const agent = {};
+  applyActivity(agent, { state: 'ended', ts: now });
+  applyActivity(agent, { state: 'running', ts: now + 1 });
+  assert.strictEqual(agent.state, 'running');
+});
+
 test('a notification-only permission wait is visible after an unrelated tool completes', () => {
   const agent = {};
   applyActivity(agent, { state: 'running', permission_phase: 'start', ts: now });
   applyActivity(agent, { state: 'running', permission_phase: 'resolved', ts: now + 1 });
   applyActivity(agent, { state: 'waiting', reason: 'permission request', permission_phase: 'notification', ts: now + 2 });
   assert.strictEqual(agent.state, 'waiting');
+});
+
+test('concurrent actors cannot clear each other’s permission waits', () => {
+  const agent = {};
+  applyActivity(agent, { state: 'running', permission_phase: 'start', ts: now });
+  applyActivity(agent, { actor_id: 'a', tool_use_id: 'one', state: 'waiting', reason: 'permission request', permission_phase: 'request', ts: now + 1 });
+  applyActivity(agent, { actor_id: 'b', tool_use_id: 'two', state: 'waiting', reason: 'permission request', permission_phase: 'request', ts: now + 2 });
+  applyActivity(agent, { actor_id: 'a', tool_use_id: 'one', state: 'running', permission_phase: 'resolved', ts: now + 3 });
+  assert.strictEqual(agent.state, 'waiting');
+  applyActivity(agent, { state: 'running', permission_phase: 'start', ts: now + 4 });
+  assert.strictEqual(agent.state, 'waiting');
+  applyActivity(agent, { actor_id: 'b', tool_use_id: 'two', state: 'running', permission_phase: 'resolved', ts: now + 5 });
+  assert.strictEqual(agent.state, 'running');
+});
+
+test('an unrelated subagent cannot clear a parent permission wait', () => {
+  const agent = {};
+  applyActivity(agent, { state: 'waiting', reason: 'permission request', permission_phase: 'request', tool_use_id: 'parent-tool', ts: now });
+  applyActivity(agent, { actor_id: 'child', state: 'running', permission_phase: 'resolved', tool_use_id: 'child-tool', ts: now + 1 });
+  assert.strictEqual(agent.state, 'waiting');
+  applyActivity(agent, { state: 'running', permission_phase: 'resolved', tool_use_id: 'parent-tool', ts: now + 2 });
+  assert.strictEqual(agent.state, 'running');
+});
+
+test('parallel permission requests from one actor require matching tool completions', () => {
+  const agent = {};
+  applyActivity(agent, { state: 'running', ts: now });
+  for (const tool of ['first', 'second']) {
+    applyActivity(agent, { actor_id: 'child', tool_use_id: tool, state: 'waiting', reason: 'permission request', permission_phase: 'request', ts: now + 1 });
+  }
+  applyActivity(agent, { actor_id: 'child', tool_use_id: 'first', state: 'running', permission_phase: 'resolved', ts: now + 2 });
+  assert.strictEqual(agent.state, 'waiting');
+  applyActivity(agent, { actor_id: 'child', tool_use_id: 'second', state: 'running', permission_phase: 'resolved', ts: now + 3 });
+  assert.strictEqual(agent.state, 'running');
+});
+
+test('a finished parent turn clears its unresolved permission wait', () => {
+  for (const state of ['reporting', 'failed', 'blocked']) {
+    const agent = {};
+    applyActivity(agent, { state: 'waiting', reason: 'permission request', permission_phase: 'request', ts: now });
+    applyActivity(agent, { state, turn_finished: true, ts: now + 1 });
+    assert.strictEqual(agent.state, state);
+  }
+});
+
+test('a new user prompt clears a notification-only parent wait but preserves sibling waits', () => {
+  const agent = {};
+  applyActivity(agent, { state: 'waiting', reason: 'permission request', permission_phase: 'notification', ts: now });
+  applyActivity(agent, { actor_id: 'child', tool_use_id: 'child-tool', state: 'waiting', reason: 'permission request', permission_phase: 'request', ts: now + 1 });
+  applyActivity(agent, { state: 'running', permission_phase: 'prompt', ts: now + 2 });
+  assert.strictEqual(agent.state, 'waiting');
+  applyActivity(agent, { actor_id: 'child', tool_use_id: 'child-tool', state: 'running', permission_phase: 'resolved', ts: now + 3 });
+  assert.strictEqual(agent.state, 'running');
+});
+
+test('unknown-ID explicit permission waits survive unrelated tool completion', () => {
+  const agent = {};
+  applyActivity(agent, { state: 'running', ts: now });
+  applyActivity(agent, { actor_id: 'child', state: 'waiting', permission_phase: 'request', ts: now + 1 });
+  applyActivity(agent, { actor_id: 'child', tool_use_id: 'other', state: 'running', permission_phase: 'resolved', ts: now + 2 });
+  assert.strictEqual(agent.state, 'waiting');
+  assert.strictEqual(agent.reason, 'possible permission request');
+  applyActivity(agent, { actor_id: 'child', state: 'running', permission_phase: 'actor_end', ts: now + 3 });
+  assert.strictEqual(agent.state, 'running');
+});
+
+test('an unknown-ID permission remains visible after a completion with no ID', () => {
+  const agent = {};
+  applyActivity(agent, { state: 'running', ts: now });
+  applyActivity(agent, { actor_id: 'child', state: 'waiting', permission_phase: 'request', ts: now + 1 });
+  applyActivity(agent, { actor_id: 'child', state: 'running', permission_phase: 'resolved', ts: now + 2 });
+  assert.strictEqual(agent.state, 'waiting');
+  assert.strictEqual(agent.reason, 'possible permission request');
+  applyActivity(agent, { actor_id: 'child', state: 'running', permission_phase: 'actor_end', ts: now + 3 });
+  assert.strictEqual(agent.state, 'running');
+});
+
+test('subagent stop clears only that actor’s unresolved waits', () => {
+  const agent = {};
+  applyActivity(agent, { state: 'running', ts: now });
+  for (const actor of ['first', 'second']) {
+    applyActivity(agent, { actor_id: actor, state: 'waiting', reason: 'permission request', permission_phase: 'request', ts: now + 1 });
+  }
+  applyActivity(agent, { actor_id: 'first', state: 'running', permission_phase: 'actor_end', ts: now + 2 });
+  assert.strictEqual(agent.state, 'waiting');
+  applyActivity(agent, { actor_id: 'second', state: 'running', permission_phase: 'actor_end', ts: now + 3 });
+  assert.strictEqual(agent.state, 'running');
+});
+
+test('subagent completion refreshes a running parent without changing a reported outcome', () => {
+  const agent = {};
+  applyActivity(agent, { state: 'running', ts: now });
+  applyActivity(agent, { actor_id: 'child', state: 'waiting', permission_phase: 'request', ts: now + 1 });
+  applyActivity(agent, { actor_id: 'child', state: 'running', permission_phase: 'actor_end', ts: now + STALL_MS + 2 });
+  assert.strictEqual(derive(agent, now + STALL_MS + 2), 'running');
+  applyActivity(agent, { state: 'reporting', turn_finished: true, ts: now + STALL_MS + 3 });
+  applyActivity(agent, { actor_id: 'child', state: 'running', permission_phase: 'actor_end', ts: now + STALL_MS + 4 });
+  assert.strictEqual(agent.state, 'reporting');
 });

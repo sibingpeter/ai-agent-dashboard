@@ -35,7 +35,7 @@ function runServer(renameFails = false, writeFails = false, port = 4777) {
     fs: fakeFs,
     net: { createServer: () => ({ on(event, callback) { if (event === 'connection') connection = callback; }, listen: (port, host, callback) => callback(), close() {} }) },
     http: { createServer: (callback) => { handler = callback; return { on() {}, emit(event, socket) { if (event === 'connection') forwarded = socket; }, listen: (port, host, onListen) => { listening = onListen; } }; } },
-    './config': { dir: 'dashboard', eventsFile: 'events.jsonl', retentionMs: 10000, port },
+    './config': { dir: 'dashboard', eventsFile: 'events.jsonl', retentionMs: 10000, port, token: 'prune-test-token-value' },
     './state': require('../src/state'),
     './timeline': require('../src/timeline'),
     './event': require('../src/event'),

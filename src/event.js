@@ -1,5 +1,5 @@
 const STATES = new Set(['idle', 'running', 'waiting', 'blocked', 'reporting', 'failed', 'ended']);
-const PHASES = new Set(['start', 'request', 'resolved', 'notification']);
+const PHASES = new Set(['start', 'prompt', 'request', 'resolved', 'notification', 'actor_end']);
 const REASONS = new Set(['permission request', 'permission prompt', 'possible permission request', 'rate limit', 'stop failure', 'idle, waiting for input']);
 
 function sanitizeEvent(input) {
@@ -7,6 +7,9 @@ function sanitizeEvent(input) {
   const event = { agent_id: input.agent_id, version: 1 };
   for (const key of ['account', 'cwd', 'agent_name', 'session_name', 'model']) {
     if (typeof input[key] === 'string' && input[key].length <= 1024) event[key] = input[key];
+  }
+  for (const key of ['actor_id', 'tool_use_id']) {
+    if (typeof input[key] === 'string' && input[key] && input[key].length <= 256) event[key] = input[key];
   }
   if (['claude', 'cursor', 'codex'].includes(input.tool)) event.tool = input.tool;
   if (['Terminal', 'Desktop'].includes(input.client)) event.client = input.client;

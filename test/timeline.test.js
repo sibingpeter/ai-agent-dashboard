@@ -39,3 +39,21 @@ test('timeline follows state logic for obsolete and delayed notifications', () =
     { agent_id: 'a', state: 'running', ts: 1 },
   ]);
 });
+
+test('incremental timeline matches a replay of the same log', () => {
+  const { createTimeline, addTimelineEvent, recentTransitions } = require('../src/timeline');
+  const { sanitizeEvent } = require('../src/event');
+  const records = [
+    { agent_id: 'a', state: 'running', ts: 1 },
+    { agent_id: 'b', state: 'waiting', permission_phase: 'request', ts: 2 },
+    { agent_id: 'b', state: 'running', permission_phase: 'resolved', ts: 3 },
+    { agent_id: 'b', state: 'waiting', permission_phase: 'notification', ts: 4 },
+    { agent_id: 'a', cost: 1, ts: 5 },
+    { agent_id: 'a', state: 'ended', ts: 6 },
+  ];
+  const history = createTimeline();
+  for (const record of records) addTimelineEvent(history, sanitizeEvent(record), 0);
+  const expected = timeline(records.map(JSON.stringify).join('\n'), 0);
+  assert.deepEqual(recentTransitions(history), expected);
+  assert.deepEqual(recentTransitions(history), expected, 'reading does not reorder the stored history');
+});

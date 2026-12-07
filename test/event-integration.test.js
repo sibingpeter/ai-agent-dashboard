@@ -87,3 +87,29 @@ test('collector sanitizes incoming events and legacy replay before serving the t
   }
   assert.ok(!JSON.stringify(history).includes(secret));
 });
+
+test('collector refuses to start with an empty token file', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashboard-token-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, 'token'), '\n');
+  const child = spawn(process.execPath, [path.join(__dirname, '../src/server.js')], {
+    env: { ...process.env, AGENT_DASHBOARD_HOME: dir, AGENT_DASHBOARD_PORT: String(await freePort()) },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let stderr = '';
+  child.stderr.on('data', chunk => { stderr += chunk; });
+  const [code] = await once(child, 'exit');
+  assert.notEqual(code, 0);
+  assert.match(stderr, /token is missing or too short/);
+});
+
+test('a new data directory gets a complete token on first use', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashboard-newtoken-'));
+  try {
+    const { execFileSync } = require('node:child_process');
+    const token = execFileSync(process.execPath, ['-e', 'process.stdout.write(require(process.argv[1]).token)', path.join(__dirname, '../src/config.js')],
+      { env: { ...process.env, AGENT_DASHBOARD_HOME: dir } }).toString();
+    assert.match(token, /^[0-9a-f]{48}$/);
+    assert.deepEqual(fs.readdirSync(dir), ['token'], 'no temporary token file is left behind');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
