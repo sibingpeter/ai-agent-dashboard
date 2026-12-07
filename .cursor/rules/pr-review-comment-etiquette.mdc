@@ -1,0 +1,8 @@
+---
+description: Triage and respond to pull request review feedback when asked
+alwaysApply: false
+---
+
+# PR review feedback
+
+Follow the PR feedback guidance in the Review and GitHub section of the repository-root AGENTS.md.

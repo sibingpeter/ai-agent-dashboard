@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Agent Dashboard</title>
+<style>
+body{font:14px system-ui,sans-serif;margin:20px;background:#111;color:#eee}
+h1{font-size:18px;margin:0 0 12px}
+#counts span{display:inline-block;margin-right:14px;padding:6px 12px;border-radius:6px;background:#222}
+table{border-collapse:collapse;width:100%;margin-top:14px}
+.table-scroll{overflow-x:auto}
+.attention-item,#timeline-events{overflow-wrap:anywhere}
+th,td{text-align:left;padding:6px 10px;border-bottom:1px solid #333}
+.waiting,.blocked,.failed,.stalled{font-weight:600}
+.waiting{color:#f5b942}.blocked{color:#ff7b72}.failed{color:#ff7b72}.stalled{color:#d29922}
+.running{color:#56d364}.reporting{color:#79c0ff}.ended{color:#888}
+#limits{margin-top:14px;color:#aaa}
+#collector-status{margin:0 0 12px;padding:10px 14px;border-radius:6px;background:#3d1f1f;color:#ffb4ac;font-weight:600}
+button{margin-top:10px}
+#attention{margin:18px 0;padding:14px;background:#1b1b1b;border-radius:8px}
+#attention h2{font-size:16px;margin:0 0 10px}
+.attention-item{padding:10px 0;border-top:1px solid #333}
+.attention-item button{margin:8px 8px 0 0}
+.muted{color:#aaa}
+#timeline label{display:inline-block;margin:4px 12px 4px 0}
+#timeline-session{max-width:min(35rem,70vw)}
+#timeline-events{max-height:24rem;overflow:auto;border-top:1px solid #333}
+#timeline-events div{padding:6px 0;border-bottom:1px solid #333}
+</style></head><body>
+<h1>Agent Dashboard</h1>
+<div id="collector-status" role="alert" hidden></div>
+<div id="counts"></div>
+<section id="attention" aria-label="Needs attention"><h2>Needs attention</h2><div id="attention-list"></div><button id="show-hidden" type="button">Show acknowledged and snoozed</button></section>
+<div class="table-scroll" role="region" aria-label="Agent sessions" tabindex="0"><table><thead><tr><th>Agent</th><th>Tool / account</th><th>Ticket</th><th>State</th><th>Age</th><th>Cost</th><th>Detail</th></tr></thead><tbody id="rows"></tbody></table></div>
+<section id="timeline"><h2 style="font-size:15px;margin:18px 0 6px">Session timeline</h2>
+<label>Session <select id="timeline-session"><option value="">All sessions</option></select></label>
+<label>State <select id="timeline-state"><option value="">All states</option><option>idle</option><option>running</option><option>waiting</option><option>blocked</option><option>reporting</option><option>failed</option><option>ended</option></select></label>
+<label>Day <input type="date" id="timeline-day"></label>
+<p class="muted">Showing up to 200 recent transitions from the past 30 days.</p>
+<div id="timeline-events" aria-live="polite"></div></section>
+<div id="limits"></div>
+<h2 style="font-size:15px;margin:18px 0 6px">Jira</h2>
+<div id="jira"></div>
+<button id="n">Enable desktop notifications</button>
+<script>
+const ALERT = ['waiting','blocked','failed','stalled'];
+let notified = new Map();
+const pendingNotifications = new Set();
+try { localStorage.removeItem('attention-notified'); localStorage.removeItem('attention-dismissed'); } catch {}
+try {
+  const saved = JSON.parse(localStorage.getItem('attention-notified-v2') || '[]');
+  if (Array.isArray(saved)) notified = new Map(saved);
+} catch {}
+let showHidden = false;
+const dismissed = {};
+const dismissalPrefix = 'attention-dismissal-v3:';
+let latestAttention = null;
+const $ = (id) => document.getElementById(id);
+const age = (ms) => ms < 60e3 ? Math.round(ms/1e3)+'s' : ms < 3600e3 ? Math.round(ms/60e3)+'m' : Math.round(ms/3600e3)+'h';
+function cell(tr, text, cls){ const td = tr.insertCell(); td.textContent = text ?? ''; if(cls) td.className = cls; }
+function attentionKey(a) {
+  const since = a.state === 'stalled' ? a.last_ts : a.state_since;
+  return JSON.stringify([a.agent_id, a.state, since || a.last_ts]);
+}
+function getDismissal(key) {
+  if (Object.hasOwn(dismissed, key)) return dismissed[key];
+  try {
+    const saved = localStorage.getItem(dismissalPrefix + key);
+    if (saved !== null) return JSON.parse(saved);
+    const previous = JSON.parse(localStorage.getItem('attention-dismissed-v2') || '{}');
+    return previous[key];
+  } catch { return undefined; }
+}
+function setDismissal(key, value) {
+  dismissed[key] = value;
+  try {
+    localStorage.setItem(dismissalPrefix + key, JSON.stringify(value));
+    delete dismissed[key];
+  } catch {}
+}
+function pruneDismissals(active, now) {
+  try {
+    const legacy = JSON.parse(localStorage.getItem('attention-dismissed-v2') || '{}');
+    const cutoff = now - 31 * 24 * 3600 * 1000;
+    const remove = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const storageKey = localStorage.key(i);
+      if (!storageKey || !storageKey.startsWith(dismissalPrefix)) continue;
+      const key = storageKey.slice(dismissalPrefix.length);
+      let transition;
+      try { transition = JSON.parse(key); } catch { continue; }
+      if (!Array.isArray(transition) || !Number.isFinite(transition[2]) || transition[2] >= cutoff || active.has(key)) continue;
+      // Keep tombstones while legacy entries can still resurrect the dismissal.
+      if (Object.hasOwn(legacy, key) && localStorage.getItem(storageKey) === 'null') continue;
+      remove.push(storageKey);
+    }
+    for (const key of remove) localStorage.removeItem(key);
+  } catch {}
+}
+if (typeof window !== 'undefined') window.addEventListener('storage', (event) => {
+  if (event.key && (event.key.startsWith(dismissalPrefix) || event.key === 'attention-dismissed-v2') && latestAttention) {
+    if (event.key.startsWith(dismissalPrefix)) delete dismissed[event.key.slice(dismissalPrefix.length)];
+    attention(latestAttention);
+  }
+});
+function notifyAttention(agent) {
+  if (!ALERT.includes(agent.state) || typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+  const key = attentionKey(agent);
+  if (pendingNotifications.has(key)) return;
+  const send = (refresh) => {
+    if (refresh) {
+      try {
+        const saved = JSON.parse(localStorage.getItem('attention-notified-v2') || '[]');
+        if (Array.isArray(saved)) for (const [id, value] of saved) notified.set(id, value);
+      } catch {}
+    }
+    if (notified.get(agent.agent_id) === key) return;
+    try {
+      new Notification(`${agent.agent_name}: ${agent.state}`, { body: agent.reason || '' });
+      notified.set(agent.agent_id, key);
+      try { localStorage.setItem('attention-notified-v2', JSON.stringify([...notified])); } catch {}
+    } catch {}
+  };
+  if (typeof navigator === 'undefined' || !navigator.locks) {
+    send(false);
+    return;
+  }
+  pendingNotifications.add(key);
+  return navigator.locks.request('agent-dashboard-notifications', () => send(true))
+    .catch(() => send(false))
+    .finally(() => pendingNotifications.delete(key));
+}
+function attention(d) {
+  latestAttention = d;
+  // The list is rebuilt on every poll; remember the focused button so keyboard users keep their place.
+  const focused = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.focus : undefined;
+  let refocus = null;
+  const list = $('attention-list'); list.textContent = '';
+  const agents = d.agents.filter(a => ALERT.includes(a.state))
+    .sort((a,b) => ALERT.indexOf(a.state) - ALERT.indexOf(b.state) || a.last_ts - b.last_ts);
+  pruneDismissals(new Set(agents.map(attentionKey)), d.now);
+  let visible = 0, hidden = 0;
+  for (const a of agents) {
+    const key = attentionKey(a);
+    const dismissal = getDismissal(key);
+    const isHidden = dismissal === 'acknowledged' || (typeof dismissal === 'number' && dismissal > Date.now());
+    if (isHidden && !showHidden) { hidden++; continue; }
+    visible++;
+    const item = document.createElement('div'); item.className = 'attention-item';
+    const title = document.createElement('strong'); title.textContent = a.agent_name; item.append(title);
+    const detail = document.createElement('div'); detail.className = a.state;
+    detail.textContent = `${a.state} · ${a.reason || 'No detail available'} · ${age(d.now - a.last_ts)}`;
+    item.append(detail);
+    const context = document.createElement('div'); context.className = 'muted';
+    context.textContent = `${a.tool} / ${a.account} · ${a.cwd || 'Project unknown'} · ${a.ticket || 'No ticket'} · Session ${a.agent_id}`;
+    item.append(context);
+    for (const [label, value] of isHidden ? [['Restore', null]] : [['Acknowledge', 'acknowledged'], ['Snooze 10 min', Date.now() + 600000]]) {
+      const button = document.createElement('button'); button.type = 'button'; button.textContent = label;
+      button.dataset.focus = key + label;
+      if (button.dataset.focus === focused) refocus = button;
+      button.onclick = () => {
+        setDismissal(key, value);
+        attention(d);
+      };
+      item.append(button);
+    }
+    list.append(item);
+  }
+  if (refocus) refocus.focus();
+  if (!visible) list.textContent = hidden ? `${hidden} acknowledged or snoozed.` : 'No sessions need attention.';
+  $('show-hidden').textContent = showHidden ? 'Hide acknowledged and snoozed' : 'Show acknowledged and snoozed';
+}
+$('show-hidden').onclick = () => { showHidden = !showHidden; tick(); };
+let timelineData = [], timelineAgents = [];
+let timelineBusy = false, timelineOptions = '', timelineRender = '';
+function renderTimeline() {
+  const session = $('timeline-session').value, state = $('timeline-state').value, day = $('timeline-day').value;
+  const list = $('timeline-events');
+  const names = new Map(timelineAgents.map(a => [a.agent_id, a.agent_name]));
+  const events = timelineData.filter(e => {
+    const date = new Date(e.ts);
+    const localDay = [date.getFullYear(), String(date.getMonth()+1).padStart(2,'0'), String(date.getDate()).padStart(2,'0')].join('-');
+    return (!session || e.agent_id === session) && (!state || e.state === state) && (!day || localDay === day);
+  });
+  const rendering = JSON.stringify(events.map(e => [e.agent_id, names.get(e.agent_id), e.state, e.ts]));
+  if (rendering === timelineRender) return;
+  timelineRender = rendering;
+  list.textContent = '';
+  if (!events.length) { list.textContent = 'No matching transitions.'; return; }
+  for (const e of events) {
+    const row = document.createElement('div');
+    row.textContent = `${new Date(e.ts).toLocaleString()} · ${names.get(e.agent_id) || e.agent_id} · ${e.state}`;
+    list.append(row);
+  }
+}
+for (const id of ['timeline-session','timeline-state','timeline-day']) $(id).onchange = renderTimeline;
+async function updateTimeline(agents) {
+  if (timelineBusy) return;
+  timelineBusy = true;
+  const controller = new AbortController();
+  let timeout;
+  try {
+    const request = (async () => {
+      const response = await fetch('/api/timeline', { signal: controller.signal });
+      if (!response.ok) throw new Error('Timeline unavailable');
+      return response.json();
+    })();
+    const deadline = new Promise((resolve, reject) => {
+      timeout = setTimeout(() => { controller.abort(); reject(new Error('Timeline timeout')); }, 10000);
+    });
+    const data = await Promise.race([request, deadline]);
+    timelineData = data.events; timelineAgents = agents;
+    const select = $('timeline-session'), selected = select.value;
+    const ids = [...new Set(timelineData.map(e => e.agent_id))];
+    const names = new Map(agents.map(a => [a.agent_id, a.agent_name]));
+    const options = JSON.stringify(ids.map(id => [id, names.get(id)]));
+    if (options !== timelineOptions) {
+      timelineOptions = options;
+      select.textContent = '';
+      for (const id of ['', ...ids]) {
+        const option = document.createElement('option'); option.value = id;
+        option.textContent = id ? names.get(id) || id : 'All sessions'; select.append(option);
+      }
+      select.value = ids.includes(selected) ? selected : '';
+    }
+    renderTimeline();
+  } catch {
+    timelineRender = '';
+    $('timeline-events').textContent = 'Timeline unavailable.';
+  } finally {
+    clearTimeout(timeout);
+    timelineBusy = false;
+  }
+}
+let unavailableSince = null;
+let collectorBusy = false;
+function collectorStatus(available) {
+  const box = $('collector-status');
+  if (available) { unavailableSince = null; box.hidden = true; box.textContent = ''; return; }
+  unavailableSince ??= Date.now();
+  box.hidden = false;
+  box.textContent = `Collector unavailable since ${new Date(unavailableSince).toLocaleTimeString()}. The data below may be out of date.`;
+}
+async function tick(){
+  if (collectorBusy) return;
+  collectorBusy = true;
+  const controller = new AbortController();
+  let timeout;
+  let d;
+  try {
+    const request = (async () => {
+      const response = await fetch('/api/agents', { signal: controller.signal });
+      if (!response.ok) throw new Error('Collector unavailable');
+      return response.json();
+    })();
+    const deadline = new Promise((resolve, reject) => {
+      timeout = setTimeout(() => { controller.abort(); reject(new Error('Collector timeout')); }, 10000);
+    });
+    d = await Promise.race([request, deadline]);
+  } catch {
+    collectorStatus(false);
+    return;
+  } finally {
+    clearTimeout(timeout);
+    collectorBusy = false;
+  }
+  collectorStatus(true);
+  const counts = {}, rows = $('rows'); rows.textContent = '';
+  for (const a of d.agents) {
+    counts[a.state] = (counts[a.state]||0)+1;
+    notifyAttention(a);
+    const tr = rows.insertRow();
+    cell(tr, a.agent_name); cell(tr, `${a.tool} / ${a.account}`); cell(tr, a.ticket || '(none)');
+    cell(tr, a.state === 'reporting' && a.ticket_open ? 'delivered, ticket open' : a.state, a.state); cell(tr, age(d.now - a.last_ts));
+    cell(tr, a.cost != null ? '$' + a.cost.toFixed(2) : '');
+    const outcome = a.state === 'ended' && a.last_outcome;
+    cell(tr, outcome ? `Last turn: ${outcome.state}${outcome.reason ? ' · ' + outcome.reason : ''}` : a.reason);
+  }
+  $('counts').textContent = '';
+  for (const [k,v] of Object.entries(counts)) { const s = document.createElement('span'); s.className = k; s.textContent = `${k}: ${v}`; $('counts').append(s); }
+  attention(d);
+  updateTimeline(d.agents);
+  jiraPanel(d.jira);
+  $('limits').textContent =Object.entries(d.limits).map(([acc,l]) =>
+    `${acc}: 5h ${l.five_hour ? Math.round(l.five_hour.used_percentage)+'%' : '-'}, 7d ${l.seven_day ? Math.round(l.seven_day.used_percentage)+'%' : '-'}`).join('   |   ');
+}
+function jiraPanel(j){
+  const box = $('jira'); box.textContent = '';
+  const line = (t) => { const p = document.createElement('div'); p.textContent = t; box.append(p); return p; };
+  if (!j.configured) return line('Not configured: create ~/.agent-dashboard/jira.json (see README).');
+  if (j.error) line('Jira error: ' + j.error + (j.fetched_at ? ' (showing data from last success)' : ''));
+  line(`Open: ${j.open.length}   Blocked: ${j.blockers.length}   Done today: ${j.done_today.length}   Done this week: ${j.done_week.length}`);
+  const list = (title, items, extra) => {
+    if (!items.length) return;
+    const h = line(title); h.style.marginTop = '8px'; h.style.fontWeight = '600';
+    for (const t of items) {
+      const p = document.createElement('div');
+      if (/^[A-Z][A-Z0-9]*-\d+$/.test(t.key)) { const a = document.createElement('a'); a.href = `https://${j.site}/browse/${t.key}`; a.target = '_blank'; a.rel = 'noopener'; a.style.color = '#79c0ff'; a.textContent = t.key; p.append(a); }
+      p.append(` ${t.status || ''} ${extra ? extra(t) : ''} ${t.summary || ''}`);
+      box.append(p);
+    }
+  };
+  list('Blocked', j.blockers, (t) => `(by ${t.blocked_by.join(', ')})`);
+  list('Pending', j.open.filter((t) => !t.blocked_by.length));
+  list('Done this week', j.done_week);
+}
+$('n').onclick = () => Notification.requestPermission();
+tick(); setInterval(tick, 3000);
+</script></body></html>
